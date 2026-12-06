@@ -11,7 +11,7 @@ namespace PoroTool
     /// Kept on its own HttpClient: the LCU one carries Basic auth and skips
     /// certificate validation, which must never reach a public host.
     /// </summary>
-    static class DataDragon
+    static partial class DataDragon
     {
         private static readonly HttpClient http = new HttpClient();
 
@@ -37,7 +37,7 @@ namespace PoroTool
         {
             if (version != null) return version;
 
-            var json = await http.GetStringAsync("https://ddragon.leagueoflegends.com/api/versions.json");
+            var json = await http.GetStringAsync("https://ddragon.leagueoflegends.com/api/versions.json").ConfigureAwait(false);
             var versions = (JsonArray)SimpleJson.DeserializeObject(json);
             version = (string)versions[0];
             return version;
@@ -47,8 +47,8 @@ namespace PoroTool
         {
             if (champions != null) return champions;
 
-            string v = await GetVersionAsync();
-            var json = await http.GetStringAsync("https://ddragon.leagueoflegends.com/cdn/" + v + "/data/en_US/champion.json");
+            string v = await GetVersionAsync().ConfigureAwait(false);
+            var json = await http.GetStringAsync("https://ddragon.leagueoflegends.com/cdn/" + v + "/data/en_US/champion.json").ConfigureAwait(false);
             var root = (JsonObject)SimpleJson.DeserializeObject(json);
             var data = (JsonObject)root["data"];
 
@@ -71,13 +71,14 @@ namespace PoroTool
 
         public static async Task<List<SkinEntry>> GetSkinsAsync(ChampionEntry champion)
         {
-            if (skinsByAlias.TryGetValue(champion.Alias, out var cached)) return cached;
+            lock (skinsByAlias)
+                if (skinsByAlias.TryGetValue(champion.Alias, out var cached)) return cached;
 
             // Data Dragon lists every chroma as its own skin, but chromas have
             // no splash art. CommunityDragon's top-level skin list contains
             // only real skins, so it is used as the source instead.
             var json = await http.GetStringAsync(
-                "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champions/" + champion.Key + ".json");
+                "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champions/" + champion.Key + ".json").ConfigureAwait(false);
             var root = (JsonObject)SimpleJson.DeserializeObject(json);
             var skins = (JsonArray)root["skins"];
 
@@ -94,7 +95,7 @@ namespace PoroTool
                 });
             }
 
-            skinsByAlias[champion.Alias] = list;
+            lock (skinsByAlias) skinsByAlias[champion.Alias] = list;
             return list;
         }
 
@@ -120,7 +121,7 @@ namespace PoroTool
 
             if (tiles == null)
             {
-                var json = await http.GetStringAsync(GameDataUrl + "v1/champions/" + championId + ".json");
+                var json = await http.GetStringAsync(GameDataUrl + "v1/champions/" + championId + ".json").ConfigureAwait(false);
                 var root = (JsonObject)SimpleJson.DeserializeObject(json);
                 tiles = new Dictionary<long, string>();
 
@@ -150,8 +151,13 @@ namespace PoroTool
 
             if (!tiles.TryGetValue(skinId, out var path) && !tiles.TryGetValue(championId * 1000, out path))
                 return null;
-            return AssetUrl(path);
+            string url = AssetUrl(path);
+            OverrideSkinTile(skinId, ref url);
+            return url;
         }
+
+        /// <summary>Optional local hook; compiled away when no implementation exists.</summary>
+        static partial void OverrideSkinTile(long skinId, ref string url);
 
         /// <summary>Maps a client asset path ("/lol-game-data/assets/ASSETS/...") to its CommunityDragon url.</summary>
         private static string AssetUrl(string path)

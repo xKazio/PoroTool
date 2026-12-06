@@ -20,7 +20,8 @@ namespace PoroTool
         public int QueueId { get; set; } = 450;
         public string RoleFirst { get; set; } = "MIDDLE";
         public string RoleSecond { get; set; } = "FILL";
-        public long PickChampionId { get; set; }
+        /// <summary>Champions to pick, in order: when one is banned or taken, the next one is used.</summary>
+        public List<long> PickChampionIds { get; set; } = new List<long>();
         public long BanChampionId { get; set; }
         public bool AutoPick { get; set; }
         public bool AutoBan { get; set; }
@@ -29,6 +30,8 @@ namespace PoroTool
         public List<long> DodgeChampionIds { get; set; } = new List<long>();
         /// <summary>MENTAL mode: Ranked Solo/Duo is off limits - queueing for it is cancelled.</summary>
         public bool MentalMode { get; set; }
+        /// <summary>Import u.gg's most played runes for the champion and the assigned role in champ select.</summary>
+        public bool AutoRunes { get; set; }
 
         // Discord Rich Presence. On by default: it needs no setup.
         public bool DiscordEnabled { get; set; } = true;
@@ -53,13 +56,17 @@ namespace PoroTool
                 if (json.TryGetValue("queueId", out var q)) settings.QueueId = Convert.ToInt32(q);
                 if (json.TryGetValue("roleFirst", out var r1) && r1 is string rs1 && rs1.Length > 0) settings.RoleFirst = rs1;
                 if (json.TryGetValue("roleSecond", out var r2) && r2 is string rs2 && rs2.Length > 0) settings.RoleSecond = rs2;
-                if (json.TryGetValue("pickChampionId", out var pc)) settings.PickChampionId = Convert.ToInt64(pc);
+                if (json.TryGetValue("pickChampionIds", out var pcs) && pcs is JsonArray pickIds)
+                    settings.PickChampionIds = pickIds.Select(Convert.ToInt64).Where(id => id > 0).Distinct().ToList();
+                else if (json.TryGetValue("pickChampionId", out var pc) && Convert.ToInt64(pc) > 0)
+                    settings.PickChampionIds.Add(Convert.ToInt64(pc));   // settings from before the pick list
                 if (json.TryGetValue("banChampionId", out var bc)) settings.BanChampionId = Convert.ToInt64(bc);
                 if (json.TryGetValue("autoPick", out var ap)) settings.AutoPick = Convert.ToBoolean(ap);
                 if (json.TryGetValue("autoBan", out var ab)) settings.AutoBan = Convert.ToBoolean(ab);
                 if (json.TryGetValue("autoDodge", out var ad)) settings.AutoDodge = Convert.ToBoolean(ad);
                 if (json.TryGetValue("dodgeOnce", out var d1)) settings.DodgeOnce = Convert.ToBoolean(d1);
                 if (json.TryGetValue("mentalMode", out var mm)) settings.MentalMode = Convert.ToBoolean(mm);
+                if (json.TryGetValue("autoRunes", out var ar)) settings.AutoRunes = Convert.ToBoolean(ar);
                 if (json.TryGetValue("dodgeChampionIds", out var dc) && dc is JsonArray dodgeIds)
                     settings.DodgeChampionIds = dodgeIds.Select(Convert.ToInt64).ToList();
                 if (json.TryGetValue("discordEnabled", out var de)) settings.DiscordEnabled = Convert.ToBoolean(de);
@@ -81,6 +88,8 @@ namespace PoroTool
             {
                 var dodgeIds = new JsonArray();
                 dodgeIds.AddRange(DodgeChampionIds.Cast<object>());
+                var pickIds = new JsonArray();
+                pickIds.AddRange(PickChampionIds.Cast<object>());
                 var json = new JsonObject
                 {
                     ["autoAccept"] = AutoAccept,
@@ -90,7 +99,7 @@ namespace PoroTool
                     ["queueId"] = QueueId,
                     ["roleFirst"] = RoleFirst,
                     ["roleSecond"] = RoleSecond,
-                    ["pickChampionId"] = PickChampionId,
+                    ["pickChampionIds"] = pickIds,
                     ["banChampionId"] = BanChampionId,
                     ["autoPick"] = AutoPick,
                     ["autoBan"] = AutoBan,
@@ -98,6 +107,7 @@ namespace PoroTool
                     ["dodgeOnce"] = DodgeOnce,
                     ["dodgeChampionIds"] = dodgeIds,
                     ["mentalMode"] = MentalMode,
+                    ["autoRunes"] = AutoRunes,
                     ["discordEnabled"] = DiscordEnabled,
                     ["discordShowRank"] = DiscordShowRank,
                     ["discordRankQueue"] = DiscordRankQueue,

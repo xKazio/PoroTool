@@ -13,7 +13,7 @@ namespace PoroTool
     /// </summary>
     public partial class MainForm
     {
-        private BufferedFlowLayoutPanel backgroundGrid;
+        private TileGrid backgroundGrid;
         private TextBox backgroundSearchBox;
         private Button backgroundBackButton;
         private Label backgroundTitleLabel;
@@ -34,12 +34,16 @@ namespace PoroTool
             backgroundSelectedChampion = null;
             backgroundChampions = null;
 
-            backgroundGrid = new BufferedFlowLayoutPanel
+            backgroundGrid = new TileGrid
             {
                 Dock = DockStyle.Fill,
-                AutoScroll = true,
-                BackColor = Theme.Canvas
+                BackColor = Theme.Canvas,
+                CaptionFont = Theme.StatusFont,
+                CaptionColor = Theme.TextPrimary,
+                PlaceholderColor = Theme.SurfaceHover,
+                HoverColor = Theme.SurfaceHover
             };
+            backgroundGrid.TileClicked += tile => ((Action)tile.Tag)();
 
             var topBar = new FlowLayoutPanel
             {
@@ -135,16 +139,11 @@ namespace PoroTool
             backgroundSearchTimer.Stop();
         }
 
-        private void ClearBackgroundGrid()
+        private void SetBackgroundTiles(List<TileGrid.Tile> tiles, Size tileSize, Size imageSize)
         {
-            while (backgroundGrid.Controls.Count > 0)
-            {
-                var control = backgroundGrid.Controls[0];
-                backgroundGrid.Controls.RemoveAt(0);
-                control.Dispose();
-            }
-            // Safe now: every tile that borrowed a splash is disposed and the
-            // grid token is cancelled, so late loads won't touch freed images.
+            backgroundGrid.SetTiles(tiles, tileSize, imageSize);
+            // Safe now: no tile shows an old splash any more and the grid
+            // token is cancelled, so late loads won't touch freed images.
             ImageCache.ClearSplashCache();
         }
 
@@ -159,7 +158,7 @@ namespace PoroTool
             var token = NewBackgroundGridToken();
             filter = filter.Trim();
 
-            var tiles = new List<Control>();
+            var tiles = new List<TileGrid.Tile>();
             var loads = new List<Action>();
             foreach (var champion in backgroundChampions)
             {
@@ -169,17 +168,13 @@ namespace PoroTool
                     champion.Alias.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
 
                 var captured = champion;
-                var tile = MakeTile(104, 132, 96, 96, champion.Name,
-                                    () => OpenSkinGrid(captured), out var pictureBox);
+                var tile = new TileGrid.Tile { Caption = champion.Name, Tag = (Action)(() => OpenSkinGrid(captured)) };
                 tiles.Add(tile);
-                loads.Add(() => LoadTileImage(pictureBox, DataDragon.ChampionIconUrl(backgroundVersion, captured.Alias),
+                loads.Add(() => LoadTileImage(tile, DataDragon.ChampionIconUrl(backgroundVersion, captured.Alias),
                                               96, 96, splash: false, token));
             }
 
-            backgroundGrid.SuspendLayout();
-            ClearBackgroundGrid();
-            backgroundGrid.Controls.AddRange(tiles.ToArray());
-            backgroundGrid.ResumeLayout();
+            SetBackgroundTiles(tiles, new Size(104, 132), new Size(96, 96));
 
             foreach (var load in loads) load();
         }
@@ -212,70 +207,25 @@ namespace PoroTool
             var token = NewBackgroundGridToken();
             filter = filter.Trim();
 
-            var tiles = new List<Control>();
+            var tiles = new List<TileGrid.Tile>();
             var loads = new List<Action>();
             foreach (var skin in skins)
             {
                 if (filter.Length > 0 && skin.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
 
                 var captured = skin;
-                var tile = MakeTile(264, 186, 256, 151, skin.Name,
-                                    () => SetProfileBackground(captured), out var pictureBox);
+                var tile = new TileGrid.Tile { Caption = skin.Name, Tag = (Action)(() => SetProfileBackground(captured)) };
                 tiles.Add(tile);
-                loads.Add(() => LoadTileImage(pictureBox, DataDragon.SplashUrl(champion.Alias, captured.Num),
+                loads.Add(() => LoadTileImage(tile, DataDragon.SplashUrl(champion.Alias, captured.Num),
                                               256, 151, splash: true, token));
             }
 
-            backgroundGrid.SuspendLayout();
-            ClearBackgroundGrid();
-            backgroundGrid.Controls.AddRange(tiles.ToArray());
-            backgroundGrid.ResumeLayout();
+            SetBackgroundTiles(tiles, new Size(264, 186), new Size(256, 151));
 
             foreach (var load in loads) load();
         }
 
-        private Control MakeTile(int width, int height, int imageWidth, int imageHeight, string caption, Action onClick, out PictureBox pictureBox)
-        {
-            var tile = new Panel
-            {
-                Size = new Size(width, height),
-                Margin = new Padding(4),
-                Cursor = Cursors.Hand
-            };
-
-            pictureBox = new PictureBox
-            {
-                Size = new Size(imageWidth, imageHeight),
-                Location = new Point((width - imageWidth) / 2, 4),
-                SizeMode = PictureBoxSizeMode.Zoom,
-                BackColor = Theme.SurfaceHover,
-                Cursor = Cursors.Hand
-            };
-
-            var label = new Label
-            {
-                Text = caption,
-                Location = new Point(0, imageHeight + 8),
-                Size = new Size(width, height - imageHeight - 8),
-                TextAlign = ContentAlignment.TopCenter,
-                AutoEllipsis = true,
-                Font = Theme.StatusFont,
-                ForeColor = Theme.TextPrimary,
-                Cursor = Cursors.Hand
-            };
-
-            tile.Controls.Add(pictureBox);
-            tile.Controls.Add(label);
-
-            EventHandler clickHandler = (s, e) => onClick();
-            tile.Click += clickHandler;
-            pictureBox.Click += clickHandler;
-            label.Click += clickHandler;
-
-            return tile;
-        }
-
-        private async void LoadTileImage(PictureBox pictureBox, string url, int width, int height, bool splash, CancellationToken token)
+        private async void LoadTileImage(TileGrid.Tile tile, string url, int width, int height, bool splash, CancellationToken token)
         {
             Image image;
             try
@@ -289,8 +239,10 @@ namespace PoroTool
                 return;
             }
 
-            if (image == null || token.IsCancellationRequested || pictureBox.IsDisposed) return;
-            pictureBox.Image = image;
+            var grid = backgroundGrid;
+            if (image == null || token.IsCancellationRequested || grid == null || grid.IsDisposed) return;
+            tile.Image = image;
+            grid.InvalidateTile(tile);
         }
 
         private async void SetProfileBackground(DataDragon.SkinEntry skin)

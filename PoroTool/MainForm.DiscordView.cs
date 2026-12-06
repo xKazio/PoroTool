@@ -144,8 +144,10 @@ namespace PoroTool
                     discordStartedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 }
 
-                discord.SetActivity(details, state, discordStartedAt,
-                                    largeImage, largeText, smallImage, smallText, ProjectUrl);
+                // The pipe write can block while Discord is busy: off the UI thread.
+                long? startedAt = discordStartedAt;
+                await Task.Run(() => discord.SetActivity(details, state, startedAt,
+                                                         largeImage, largeText, smallImage, smallText, ProjectUrl));
 
                 UpdateDiscordUi(details + " - " + state);
             }

@@ -97,7 +97,10 @@ namespace PoroTool
         private void OnRagequeuePhase(string phase)
         {
             if (phase != "ChampSelect")
+            {
                 lock (pickBanLock) { pickBanAttempted.Clear(); pickBanDone.Clear(); }
+                ResetAutoRunes();
+            }
 
             if (!ragequeueActive) return;
 
@@ -128,7 +131,7 @@ namespace PoroTool
         private void OnRagequeueChampSelect(JsonObject session)
         {
             if (session == null) return;
-            if (!liveSettings.AutoPick && !liveSettings.AutoBan && !liveSettings.AutoDodge) return;
+            if (!liveSettings.AutoPick && !liveSettings.AutoBan && !liveSettings.AutoDodge && !liveSettings.AutoRunes) return;
 
             Interlocked.Exchange(ref pendingPickBanSession, session);
             if (Interlocked.CompareExchange(ref pickBanWorkerRunning, 1, 0) != 0) return;   // the running worker picks it up
@@ -167,6 +170,17 @@ namespace PoroTool
 
             if (await TryAutoDodge(rounds, myCell, LongOf(session, "queueId"))) return;
 
+            if (liveSettings.AutoRunes) QueueAutoRunes(session, myCell);
+
+            // First champion of the pick list that is still available; worked
+            // out lazily, since it costs a request.
+            long pickChampion = -1;
+            async Task<long> PickChampionAsync()
+            {
+                if (pickChampion < 0) pickChampion = await FirstAvailablePickAsync(session, rounds, myCell);
+                return pickChampion;
+            }
+
             foreach (var roundValue in rounds)
             {
                 if (!(roundValue is JsonArray round)) continue;
@@ -184,13 +198,24 @@ namespace PoroTool
                     // Locking and banning get several tries: the client rejects
                     // them for a moment right as the turn opens, and a single
                     // shot would silently give up.
-                    if (type == "pick" && liveSettings.AutoPick && liveSettings.PickChampionId > 0)
+                    if (type == "pick" && liveSettings.AutoPick && liveSettings.PickChampionIds.Count > 0)
                     {
-                        if (inProgress && Attempt(actionId + ":lock", 4))
-                            await CompleteChampSelectAction(actionId, liveSettings.PickChampionId, "pick");
-                        else if (phase == "PLANNING" && LongOf(action, "championId") != liveSettings.PickChampionId &&
-                                 Attempt(actionId + ":hover", 3))
-                            await HoverChampSelectAction(actionId, liveSettings.PickChampionId);
+                        long champion = await PickChampionAsync();
+                        if (champion <= 0)
+                        {
+                            if (inProgress && Attempt(actionId + ":none"))
+                                SetStatusSafe("Auto pick: every champion on the pick list is banned or taken - pick manually.", StatusKind.Error);
+                            continue;
+                        }
+
+                        // Per champion, so a ban that knocks out the first
+                        // choice lets the next one be hovered and locked.
+                        if (inProgress && Attempt(actionId + ":lock:" + champion, 4))
+                            await CompleteChampSelectAction(actionId, champion, "pick");
+                        else if (!inProgress && (phase == "PLANNING" || phase == "BAN_PICK") &&
+                                 LongOf(action, "championId") != champion &&
+                                 Attempt(actionId + ":hover:" + champion, 3))
+                            await HoverChampSelectAction(actionId, champion);
                     }
                     else if (type == "ban" && liveSettings.AutoBan && liveSettings.BanChampionId > 0 &&
                              inProgress && Attempt(actionId + ":ban", 4))
@@ -199,6 +224,50 @@ namespace PoroTool
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// The first champion of the pick list that can still be picked: not
+        /// banned (or being banned right now), not locked by anyone else, and
+        /// - when the client says so - in its pickable list. 0 when none is left.
+        /// </summary>
+        private async Task<long> FirstAvailablePickAsync(JsonObject session, JsonArray rounds, long myCell)
+        {
+            var taken = new HashSet<long>();
+            foreach (var roundValue in rounds)
+            {
+                if (!(roundValue is JsonArray round)) continue;
+                foreach (var actionValue in round)
+                {
+                    if (!(actionValue is JsonObject action)) continue;
+                    long championId = LongOf(action, "championId");
+                    if (championId <= 0) continue;
+                    string type = StringOf(action, "type");
+                    bool completed = BoolOf(action, "completed");
+
+                    if (type == "ban" && (completed || BoolOf(action, "isInProgress"))) taken.Add(championId);
+                    else if (type == "pick" && completed && LongOf(action, "actorCellId") != myCell) taken.Add(championId);
+                }
+            }
+
+            if (session.TryGetValue("bans", out var bv) && bv is JsonObject bans)
+                foreach (string side in new[] { "myTeamBans", "theirTeamBans" })
+                    if (bans.TryGetValue(side, out var sv) && sv is JsonArray sideBans)
+                        foreach (var id in sideBans)
+                            try { taken.Add(Convert.ToInt64(id)); } catch { }
+
+            HashSet<long> pickable = null;
+            try
+            {
+                if (await league.Get("/lol-champ-select/v1/pickable-champion-ids") is JsonArray ids && ids.Count > 0)
+                    pickable = new HashSet<long>(ids.Select(Convert.ToInt64));
+            }
+            catch { }
+
+            foreach (long id in liveSettings.PickChampionIds)
+                if (!taken.Contains(id) && (pickable == null || pickable.Contains(id)))
+                    return id;
+            return 0;
         }
 
         /// <summary>Reflects the auto-dodge flag on screen after it disarms itself.</summary>
@@ -640,30 +709,95 @@ namespace PoroTool
             rolesRow.Controls.Add(firstRoleBox);
             rolesRow.Controls.Add(secondRoleBox);
 
+            // Pick list: tried top to bottom, skipping banned or taken champions.
             var pickBox = MakeChampionBox();
+            pickBox.Margin = new Padding(0, 0, 8, 0);
+            var addPickButton = MakeSmallButton("Add");
+            var removePickButton = MakeSmallButton("Remove");
+            var upPickButton = MakeSmallButton("Up");
+            upPickButton.Width = 44;
+            removePickButton.Margin = new Padding(0, 0, 8, 0);
+
+            var pickRow = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = new Padding(0, 0, 0, 4)
+            };
+            pickRow.Controls.Add(pickBox);
+            pickRow.Controls.Add(addPickButton);
+            pickRow.Controls.Add(removePickButton);
+            pickRow.Controls.Add(upPickButton);
+
+            var pickListBox = new ListBox
+            {
+                Width = 220,
+                Height = 62,
+                Font = Theme.RowFont,
+                BackColor = Theme.Surface,
+                ForeColor = Theme.TextPrimary,
+                BorderStyle = BorderStyle.FixedSingle,
+                Margin = new Padding(0, 0, 0, 8)
+            };
+
+            addPickButton.Click += (s, e) =>
+            {
+                var choice = ChampionFromBox(pickBox);
+                if (choice == null || liveSettings.PickChampionIds.Contains(choice.Id)) return;
+                liveSettings.PickChampionIds.Add(choice.Id);
+                liveSettings.Save();
+                pickListBox.Items.Add(choice);
+                pickBox.SelectedIndex = -1;
+                pickBox.Text = "";
+            };
+            removePickButton.Click += (s, e) =>
+            {
+                if (!(pickListBox.SelectedItem is ChampChoice choice)) return;
+                liveSettings.PickChampionIds.Remove(choice.Id);
+                liveSettings.Save();
+                pickListBox.Items.Remove(choice);
+            };
+            upPickButton.Click += (s, e) =>
+            {
+                int index = pickListBox.SelectedIndex;
+                if (index <= 0 || !(pickListBox.SelectedItem is ChampChoice choice)) return;
+                pickListBox.Items.RemoveAt(index);
+                pickListBox.Items.Insert(index - 1, choice);
+                pickListBox.SelectedIndex = index - 1;
+                liveSettings.PickChampionIds.Remove(choice.Id);
+                liveSettings.PickChampionIds.Insert(index - 1, choice.Id);
+                liveSettings.Save();
+            };
+
             var banBox = MakeChampionBox();
 
             var autoPickCheck = new CheckBox { Text = "Auto pick && lock", Checked = liveSettings.AutoPick, Margin = new Padding(0, 2, 0, 2) };
             Theme.StyleCheckBox(autoPickCheck);
             autoPickCheck.CheckedChanged += (s, e) => { liveSettings.AutoPick = autoPickCheck.Checked; liveSettings.Save(); };
 
-            var autoBanCheck = new CheckBox { Text = "Auto ban", Checked = liveSettings.AutoBan, Margin = new Padding(0, 2, 0, 12) };
+            var autoBanCheck = new CheckBox { Text = "Auto ban", Checked = liveSettings.AutoBan, Margin = new Padding(0, 2, 0, 2) };
             Theme.StyleCheckBox(autoBanCheck);
             autoBanCheck.CheckedChanged += (s, e) => { liveSettings.AutoBan = autoBanCheck.Checked; liveSettings.Save(); };
+
+            var autoRunesCheck = new CheckBox
+            {
+                Text = "Auto runes from u.gg for your champion and assigned role",
+                Checked = liveSettings.AutoRunes,
+                Margin = new Padding(0, 2, 0, 12),
+                AutoSize = true
+            };
+            Theme.StyleCheckBox(autoRunesCheck);
+            autoRunesCheck.AutoSize = true;
+            autoRunesCheck.CheckedChanged += (s, e) => { liveSettings.AutoRunes = autoRunesCheck.Checked; liveSettings.Save(); };
 
             // Dodge list: champions that trigger an auto-dodge when locked.
             var dodgeBox = MakeChampionBox();
             dodgeBox.Margin = new Padding(0, 0, 8, 0);
 
-            var addDodgeButton = new Button { Text = "Add", Size = new Size(70, 27), Margin = new Padding(0, 0, 8, 0) };
-            Theme.StyleButton(addDodgeButton);
-            addDodgeButton.TextAlign = ContentAlignment.MiddleCenter;
-            addDodgeButton.Padding = Padding.Empty;
-
-            var removeDodgeButton = new Button { Text = "Remove", Size = new Size(70, 27), Margin = new Padding(0) };
-            Theme.StyleButton(removeDodgeButton);
-            removeDodgeButton.TextAlign = ContentAlignment.MiddleCenter;
-            removeDodgeButton.Padding = Padding.Empty;
+            var addDodgeButton = MakeSmallButton("Add");
+            var removeDodgeButton = MakeSmallButton("Remove");
+            removeDodgeButton.Margin = new Padding(0);
 
             var dodgeRow = new FlowLayoutPanel
             {
@@ -718,13 +852,8 @@ namespace PoroTool
 
             addDodgeButton.Click += (s, e) =>
             {
-                string text = dodgeBox.Text.Trim();
-                var choice = dodgeBox.SelectedItem as ChampChoice;
-                if (choice == null || !string.Equals(choice.Name, text, StringComparison.OrdinalIgnoreCase))
-                    choice = dodgeBox.Items.OfType<ChampChoice>()
-                        .FirstOrDefault(c => string.Equals(c.Name, text, StringComparison.OrdinalIgnoreCase));
-                if (choice == null || choice.Id <= 0) return;
-                if (liveSettings.DodgeChampionIds.Contains(choice.Id)) return;
+                var choice = ChampionFromBox(dodgeBox);
+                if (choice == null || liveSettings.DodgeChampionIds.Contains(choice.Id)) return;
 
                 liveSettings.DodgeChampionIds.Add(choice.Id);
                 liveSettings.Save();
@@ -787,10 +916,12 @@ namespace PoroTool
 
             layout.Controls.Add(MakeLabeled("Queue", queueBox));
             layout.Controls.Add(MakeLabeled("Roles (primary / secondary)", rolesRow));
-            layout.Controls.Add(MakeLabeled("Champion to pick", pickBox));
+            layout.Controls.Add(MakeLabeled("Pick order (if one is banned or taken, the next is picked)", pickRow));
+            layout.Controls.Add(pickListBox);
             layout.Controls.Add(MakeLabeled("Champion to ban", banBox));
             layout.Controls.Add(autoPickCheck);
             layout.Controls.Add(autoBanCheck);
+            layout.Controls.Add(autoRunesCheck);
             layout.Controls.Add(MakeLabeled("Dodge list", dodgeRow));
             layout.Controls.Add(dodgeListBox);
             layout.Controls.Add(autoDodgeCheck);
@@ -803,7 +934,27 @@ namespace PoroTool
 
             FillQueueBox(queueBox, FallbackQueues);
             _ = LoadQueuesAsync(queueBox, token);
-            _ = LoadChampionBoxesAsync(pickBox, banBox, dodgeBox, dodgeListBox, token);
+            _ = LoadChampionBoxesAsync(pickBox, pickListBox, banBox, dodgeBox, dodgeListBox, token);
+        }
+
+        private static Button MakeSmallButton(string text)
+        {
+            var button = new Button { Text = text, Size = new Size(70, 27), Margin = new Padding(0, 0, 8, 0) };
+            Theme.StyleButton(button);
+            button.TextAlign = ContentAlignment.MiddleCenter;
+            button.Padding = Padding.Empty;
+            return button;
+        }
+
+        /// <summary>The champion picked or typed into a champion box, or null.</summary>
+        private static ChampChoice ChampionFromBox(ComboBox box)
+        {
+            string text = box.Text.Trim();
+            var choice = box.SelectedItem as ChampChoice;
+            if (choice == null || !string.Equals(choice.Name, text, StringComparison.OrdinalIgnoreCase))
+                choice = box.Items.OfType<ChampChoice>()
+                    .FirstOrDefault(c => string.Equals(c.Name, text, StringComparison.OrdinalIgnoreCase));
+            return choice != null && choice.Id > 0 ? choice : null;
         }
 
         private ComboBox MakeChampionBox()
@@ -812,15 +963,68 @@ namespace PoroTool
             {
                 Width = 220,
                 DropDownStyle = ComboBoxStyle.DropDown,
-                AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-                AutoCompleteSource = AutoCompleteSource.ListItems,
                 Margin = new Padding(0, 0, 0, 8)
             };
             Theme.StyleComboBox(box);
             box.Items.Add(new ChampChoice("(loading...)", 0));
             box.SelectedIndex = 0;
             box.Enabled = false;
+            AttachChampionSearch(box);
             return box;
+        }
+
+        /// <summary>
+        /// Type-to-find for a champion box: typing opens the list, highlights
+        /// the first champion starting with the text and completes the rest of
+        /// its name (selected, so typing on replaces it). This replaces the
+        /// Windows autocomplete, which cost ~65 ms per box to set up and opened
+        /// a second suggestion popup over the list - a click on a suggestion
+        /// then landed on the list item underneath.
+        /// </summary>
+        private static void AttachChampionSearch(ComboBox box)
+        {
+            bool erasing = false;
+            box.KeyDown += (s, e) => erasing = e.KeyCode == Keys.Back || e.KeyCode == Keys.Delete;
+
+            box.TextUpdate += (s, e) =>
+            {
+                string typed = box.Text;
+                if (typed.Length == 0 || erasing) return;   // let Backspace remove the completed part
+
+                int match = -1;
+                for (int i = 0; i < box.Items.Count; i++)
+                {
+                    if (box.Items[i] is ChampChoice c && c.Id > 0 &&
+                        c.Name.StartsWith(typed, StringComparison.OrdinalIgnoreCase)) { match = i; break; }
+                }
+                if (match < 0) return;
+
+                if (!box.DroppedDown)
+                {
+                    box.DroppedDown = true;
+                    Cursor.Current = Cursors.Default;   // opening the list hides the mouse pointer
+                }
+                box.SelectedIndex = match;
+                // Re-selecting the same item leaves the typed text as it is.
+                string name = ((ChampChoice)box.Items[match]).Name;
+                if (box.Text != name) box.Text = name;
+                box.Select(typed.Length, Math.Max(0, name.Length - typed.Length));
+            };
+        }
+
+        /// <summary>Replaces a champion box's items in one go.</summary>
+        private static void SetChampionItems(ComboBox box, IEnumerable<ChampChoice> items)
+        {
+            box.BeginUpdate();
+            try
+            {
+                box.Items.Clear();
+                box.Items.AddRange(items.Cast<object>().ToArray());
+            }
+            finally
+            {
+                box.EndUpdate();
+            }
         }
 
         private static void SelectChoice(ComboBox box, string value)
@@ -879,7 +1083,7 @@ namespace PoroTool
             }
         }
 
-        private async Task LoadChampionBoxesAsync(ComboBox pickBox, ComboBox banBox, ComboBox dodgeBox, ListBox dodgeListBox, CancellationToken token)
+        private async Task LoadChampionBoxesAsync(ComboBox pickBox, ListBox pickListBox, ComboBox banBox, ComboBox dodgeBox, ListBox dodgeListBox, CancellationToken token)
         {
             try
             {
@@ -915,22 +1119,24 @@ namespace PoroTool
                 if (token.IsCancellationRequested || pickBox.IsDisposed || banBox.IsDisposed || dodgeBox.IsDisposed) return;
 
                 var pickable = champions.Where(c => owned == null || owned.Contains(c.Key)).ToList();
-                FillChampionBox(pickBox, pickable, () => liveSettings.PickChampionId, id => liveSettings.PickChampionId = id);
+                SetChampionItems(pickBox, pickable.Select(c => new ChampChoice(c.Name, c.Key)));
+                pickBox.SelectedIndex = -1;
+                pickBox.Text = "";
+                pickBox.Enabled = true;
+
+                pickListBox.Items.Clear();
+                pickListBox.Items.AddRange(liveSettings.PickChampionIds
+                    .Select(id => (object)new ChampChoice(champions.FirstOrDefault(c => c.Key == id)?.Name ?? "champion " + id, id)).ToArray());
                 FillChampionBox(banBox, champions, () => liveSettings.BanChampionId, id => liveSettings.BanChampionId = id);
 
-                dodgeBox.Items.Clear();
-                foreach (var champion in champions)
-                    dodgeBox.Items.Add(new ChampChoice(champion.Name, champion.Key));
+                SetChampionItems(dodgeBox, champions.Select(c => new ChampChoice(c.Name, c.Key)));
                 dodgeBox.SelectedIndex = -1;
                 dodgeBox.Text = "";
                 dodgeBox.Enabled = true;
 
                 dodgeListBox.Items.Clear();
-                foreach (long id in liveSettings.DodgeChampionIds)
-                {
-                    var entry = champions.FirstOrDefault(c => c.Key == id);
-                    dodgeListBox.Items.Add(new ChampChoice(entry?.Name ?? "champion " + id, id));
-                }
+                dodgeListBox.Items.AddRange(liveSettings.DodgeChampionIds
+                    .Select(id => (object)new ChampChoice(champions.FirstOrDefault(c => c.Key == id)?.Name ?? "champion " + id, id)).ToArray());
             }
             catch (Exception ex)
             {
@@ -940,10 +1146,8 @@ namespace PoroTool
 
         private void FillChampionBox(ComboBox box, List<DataDragon.ChampionEntry> champions, Func<long> get, Action<long> set)
         {
-            box.Items.Clear();
-            box.Items.Add(new ChampChoice("(none)", 0));
-            foreach (var champion in champions)
-                box.Items.Add(new ChampChoice(champion.Name, champion.Key));
+            SetChampionItems(box, new[] { new ChampChoice("(none)", 0) }
+                .Concat(champions.Select(c => new ChampChoice(c.Name, c.Key))));
 
             int saved = 0;
             for (int i = 0; i < box.Items.Count; i++)

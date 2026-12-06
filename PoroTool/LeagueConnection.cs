@@ -226,10 +226,12 @@ namespace PoroTool
         {
             if (!IsConnected || riotPort == null) return null;
 
-            var response = await riotHttp.GetAsync("https://127.0.0.1:" + riotPort + url);
+            // ConfigureAwait(false): the download and the JSON parse run off
+            // the UI thread; only the caller's own await comes back to it.
+            var response = await riotHttp.GetAsync("https://127.0.0.1:" + riotPort + url).ConfigureAwait(false);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
 
-            return SimpleJson.DeserializeObject(await response.Content.ReadAsStringAsync());
+            return SimpleJson.DeserializeObject(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
         }
 
         /// <summary>
@@ -240,10 +242,12 @@ namespace PoroTool
         {
             if (!IsConnected) throw new InvalidOperationException("Not connected to the League client.");
 
-            var response = await http.GetAsync("https://127.0.0.1:" + port + url);
+            // ConfigureAwait(false): big responses (loot, inventories) are
+            // parsed off the UI thread instead of freezing the window.
+            var response = await http.GetAsync("https://127.0.0.1:" + port + url).ConfigureAwait(false);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
 
-            return SimpleJson.DeserializeObject(await response.Content.ReadAsStringAsync());
+            return SimpleJson.DeserializeObject(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
         }
 
         /// <summary>
@@ -251,7 +255,7 @@ namespace PoroTool
         /// </summary>
         public async Task Post(string url, string body)
         {
-            await Request("POST", url, body);
+            await Request("POST", url, body).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -275,8 +279,8 @@ namespace PoroTool
             if (!string.IsNullOrWhiteSpace(body))
                 request.Content = new StringContent(body, Encoding.UTF8, "application/json");
 
-            var response = await http.SendAsync(request);
-            return ((int)response.StatusCode, await response.Content.ReadAsStringAsync());
+            var response = await http.SendAsync(request).ConfigureAwait(false);
+            return ((int)response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
         }
     }
 }
