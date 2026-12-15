@@ -12,44 +12,23 @@ namespace PoroTool
     /// <summary>
     /// The Riot Client's own local API (RiotClientServices), which keeps running
     /// when the League client closes. Used to start League again after a
-    /// restart-dodge. Credentials come from the Riot Client lockfile, with the
-    /// ones last seen on the League command line as a fallback.
+    /// restart-dodge. Credentials are the ones last seen on the League client's
+    /// command line; without them it starts RiotClientServices.exe instead.
     /// </summary>
     static class RiotClientApi
     {
         private static readonly HttpClient http = new HttpClient(new HttpClientHandler
         {
             SslProtocols = SslProtocols.Tls12,
-            // The Riot Client uses a self-signed certificate on 127.0.0.1.
-            ServerCertificateCustomValidationCallback = (msg, cert, chain, errors) => true
+            // The Riot Client uses a self-signed certificate on 127.0.0.1; it is
+            // accepted only there.
+            ServerCertificateCustomValidationCallback = (msg, cert, chain, errors) =>
+                errors == System.Net.Security.SslPolicyErrors.None
+                || (msg.RequestUri != null && msg.RequestUri.IsLoopback)
         })
         {
             Timeout = TimeSpan.FromSeconds(15)
         };
-
-        private static string LockfilePath =>
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                         "Riot Games", "Riot Client", "Config", "lockfile");
-
-        /// <summary>Port and password from the Riot Client lockfile ("name:pid:port:password:protocol").</summary>
-        public static (string Port, string Token)? FromLockfile()
-        {
-            try
-            {
-                string text;
-                using (var stream = new FileStream(LockfilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                using (var reader = new StreamReader(stream))
-                    text = reader.ReadToEnd().Trim();
-
-                var parts = text.Split(':');
-                if (parts.Length < 5 || parts[2].Length == 0 || parts[3].Length == 0) return null;
-                return (parts[2], parts[3]);
-            }
-            catch
-            {
-                return null;
-            }
-        }
 
         /// <summary>
         /// Starts the League client again through the Riot Client. Tries the
@@ -61,17 +40,14 @@ namespace PoroTool
             if (string.IsNullOrWhiteSpace(patchline)) patchline = "live";
             string path = "/product-launcher/v1/products/league_of_legends/patchlines/" + patchline;
 
-            // The lockfile is the freshest source; the command-line pair is
-            // what the League client was started with.
-            var candidates = new[] { FromLockfile(), knownPort != null && knownToken != null ? (knownPort, knownToken) : ((string, string)?)null };
-            foreach (var credentials in candidates)
+            // The port/token pair the League client was started with.
+            if (knownPort != null && knownToken != null)
             {
-                if (credentials == null) continue;
                 try
                 {
-                    var request = new HttpRequestMessage(HttpMethod.Post, "https://127.0.0.1:" + credentials.Value.Item1 + path);
+                    var request = new HttpRequestMessage(HttpMethod.Post, "https://127.0.0.1:" + knownPort + path);
                     request.Headers.Authorization = new AuthenticationHeaderValue("Basic",
-                        Convert.ToBase64String(Encoding.ASCII.GetBytes("riot:" + credentials.Value.Item2)));
+                        Convert.ToBase64String(Encoding.ASCII.GetBytes("riot:" + knownToken)));
                     var response = await http.SendAsync(request);
                     string body = await response.Content.ReadAsStringAsync();
                     Log.Write("relaunch via Riot Client API: HTTP " + (int)response.StatusCode + " " + Log.Snippet(body));

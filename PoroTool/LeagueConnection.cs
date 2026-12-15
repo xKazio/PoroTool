@@ -1,11 +1,14 @@
 ﻿using System;
+using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Security;
+using System.Net.WebSockets;
 using System.Security.Authentication;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using WebSocketSharp;
 
 namespace PoroTool
 {
@@ -23,7 +26,7 @@ namespace PoroTool
         private readonly object connectLock = new object();
         private int retryLoopRunning;
 
-        private WebSocket socket;
+        private ClientWebSocket socket;
         private string port;
         private string riotPort;
 
@@ -52,21 +55,38 @@ namespace PoroTool
         public string LastRiotClientPort { get; private set; }
         public string LastRiotClientToken { get; private set; }
 
+        static LeagueConnection()
+        {
+            // On .NET Framework ClientWebSocket has no per-socket certificate
+            // callback, only the process-wide one. It accepts the League
+            // client's self-signed certificate on the loopback address and
+            // leaves every other host to normal validation.
+            ServicePointManager.ServerCertificateValidationCallback = (sender, cert, chain, errors) =>
+                errors == SslPolicyErrors.None
+                || (sender is HttpWebRequest request && IsLoopback(request.RequestUri));
+        }
+
         public LeagueConnection()
         {
-            // Both local clients use a self-signed certificate, so validation has to be skipped.
-            http = new HttpClient(NewInsecureHandler());
-            riotHttp = new HttpClient(NewInsecureHandler());
+            http = new HttpClient(NewLoopbackHandler());
+            riotHttp = new HttpClient(NewLoopbackHandler());
 
             Task.Delay(2000).ContinueWith(_ => TryConnectOrRetry());
         }
 
-        private static HttpClientHandler NewInsecureHandler()
+        private static bool IsLoopback(Uri uri) => uri != null && uri.IsLoopback;
+
+        /// <summary>
+        /// Both local clients use a self-signed certificate. It is accepted only
+        /// for requests to the loopback address; anything else is validated normally.
+        /// </summary>
+        private static HttpClientHandler NewLoopbackHandler()
         {
             return new HttpClientHandler
             {
                 SslProtocols = SslProtocols.Tls12,
-                ServerCertificateCustomValidationCallback = (msg, cert, chain, errors) => true
+                ServerCertificateCustomValidationCallback = (msg, cert, chain, errors) =>
+                    errors == SslPolicyErrors.None || IsLoopback(msg.RequestUri)
             };
         }
 
@@ -101,7 +121,7 @@ namespace PoroTool
 
         private void TryConnect()
         {
-            WebSocket candidate = null;
+            ClientWebSocket candidate = null;
             try
             {
                 lock (connectLock)
@@ -125,34 +145,31 @@ namespace PoroTool
                         LastRiotClientToken = riotToken;
                     }
 
-                    candidate = new WebSocket("wss://127.0.0.1:" + clientPort + "/", "wamp");
-                    candidate.SetCredentials("riot", authToken, true);
-                    candidate.SslConfiguration.EnabledSslProtocols = SslProtocols.Tls12;
-                    candidate.SslConfiguration.ServerCertificateValidationCallback = (msg, cert, chain, errors) => true;
-                    var self = candidate;
-                    candidate.OnClose += (s, e) => HandleDisconnect(self);
-                    candidate.OnMessage += HandleMessage;
-                    candidate.Connect();
+                    candidate = new ClientWebSocket();
+                    candidate.Options.AddSubProtocol("wamp");
+                    candidate.Options.SetRequestHeader("Authorization", "Basic " + basicAuth);
+                    candidate.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
 
-                    // Connect() doesn't throw when the client isn't accepting
-                    // yet (it is still starting up); it just leaves the socket
-                    // closed. Treat that as "not yet" instead of connected.
-                    if (candidate.ReadyState != WebSocketState.Open)
+                    // This runs on the retry loop's pool thread, so blocking here
+                    // can't deadlock. A client that is still starting up refuses
+                    // the connection; that throws and counts as "not yet".
+                    using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
                     {
-                        try { ((IDisposable)candidate).Dispose(); } catch { }
-                        riotPort = null;
-                        return;
-                    }
+                        candidate.ConnectAsync(new Uri("wss://127.0.0.1:" + clientPort + "/"), timeout.Token)
+                                 .GetAwaiter().GetResult();
 
-                    // Subscribe to the events we need (WAMP opcode 5 = SUBSCRIBE).
-                    candidate.Send("[5,\"OnJsonApiEvent_lol-gameflow_v1_gameflow-phase\"]");
-                    candidate.Send("[5,\"OnJsonApiEvent_lol-champ-select_v1_session\"]");
+                        // Subscribe to the events we need (WAMP opcode 5 = SUBSCRIBE).
+                        SendText(candidate, "[5,\"OnJsonApiEvent_lol-gameflow_v1_gameflow-phase\"]", timeout.Token);
+                        SendText(candidate, "[5,\"OnJsonApiEvent_lol-champ-select_v1_session\"]", timeout.Token);
+                    }
 
                     socket = candidate;
                     port = clientPort;
                     IsConnected = true;
                 }
 
+                var live = candidate;
+                Task.Run(() => ReceiveLoopAsync(live));
                 OnConnected?.Invoke();
             }
             catch
@@ -161,18 +178,60 @@ namespace PoroTool
                 {
                     if (candidate != null && !ReferenceEquals(socket, candidate))
                     {
-                        try { ((IDisposable)candidate).Dispose(); } catch { }
+                        try { candidate.Dispose(); } catch { }
                     }
                     if (!ReferenceEquals(socket, candidate) || socket == null)
                     {
                         port = null;
+                        riotPort = null;
                         IsConnected = false;
                     }
                 }
             }
         }
 
-        private void HandleDisconnect(WebSocket closed)
+        private static void SendText(ClientWebSocket ws, string text, CancellationToken token)
+        {
+            var bytes = Encoding.UTF8.GetBytes(text);
+            ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, token)
+              .GetAwaiter().GetResult();
+        }
+
+        /// <summary>
+        /// Reads frames until the client closes the socket (or the connection
+        /// drops), then reports the disconnect.
+        /// </summary>
+        private async Task ReceiveLoopAsync(ClientWebSocket ws)
+        {
+            var buffer = new byte[16 * 1024];
+            var message = new MemoryStream();
+            try
+            {
+                while (ws.State == WebSocketState.Open)
+                {
+                    var result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None).ConfigureAwait(false);
+                    if (result.MessageType == WebSocketMessageType.Close) break;
+
+                    message.Write(buffer, 0, result.Count);
+                    if (!result.EndOfMessage) continue;
+
+                    if (result.MessageType == WebSocketMessageType.Text)
+                        HandleMessage(Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length));
+                    message.SetLength(0);
+                }
+            }
+            catch
+            {
+                // A dropped connection ends up here; it is handled as a close.
+            }
+            finally
+            {
+                try { ws.Dispose(); } catch { }
+                HandleDisconnect(ws);
+            }
+        }
+
+        private void HandleDisconnect(ClientWebSocket closed)
         {
             lock (connectLock)
             {
@@ -193,13 +252,11 @@ namespace PoroTool
         /// <summary>
         /// Handles WAMP event frames. Events arrive as [8, "topic", {data,eventType,uri}].
         /// </summary>
-        private void HandleMessage(object sender, MessageEventArgs args)
+        private void HandleMessage(string text)
         {
-            if (!args.IsText) return;
-
             try
             {
-                if (!(SimpleJson.DeserializeObject(args.Data) is JsonArray frame) || frame.Count < 3) return;
+                if (!(SimpleJson.DeserializeObject(text) is JsonArray frame) || frame.Count < 3) return;
                 if (Convert.ToInt64(frame[0]) != 8) return;   // 8 = EVENT
 
                 string topic = frame[1] as string;

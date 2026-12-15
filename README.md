@@ -21,6 +21,7 @@ A small desktop utility for League of Legends that does the boring loot work for
 - **MENTAL** — for your own good: blocks Ranked Solo/Duo. Start that queue and you're right back in the lobby; every other queue works.
 - **Discord status** — shows League on your Discord profile with your rank and, as the big image, your summoner icon or the champion / skin you're playing. No setup: it connects on its own.
 - **Update notifications** — tells you when a new version is on GitHub and opens the release page.
+- **Runs in the background** — closing the window keeps Poro Tool in the tray next to the clock, and *Settings* can start it with Windows, so auto-accept, Ragequeue and the Discord status are ready whenever you open League.
 
 Poro Tool talks to the official local League Client API (LCU) — the same one the client itself uses. It doesn't touch the game, doesn't read memory and doesn't automate gameplay.
 

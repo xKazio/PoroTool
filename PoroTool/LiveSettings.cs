@@ -40,6 +40,9 @@ namespace PoroTool
         /// <summary>Big Discord image: "summoner" (profile icon), "champion" (champion icon) or "skin" (skin art).</summary>
         public string DiscordImage { get; set; } = "summoner";
 
+        /// <summary>Closing the window hides Poro Tool in the tray instead of quitting.</summary>
+        public bool CloseToTray { get; set; } = true;
+
         private static string FilePath =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PoroTool", "live.json");
 
@@ -73,6 +76,7 @@ namespace PoroTool
                 if (json.TryGetValue("discordShowRank", out var dr)) settings.DiscordShowRank = Convert.ToBoolean(dr);
                 if (json.TryGetValue("discordRankQueue", out var dq) && dq is string dqs && dqs.Length > 0) settings.DiscordRankQueue = dqs;
                 if (json.TryGetValue("discordImage", out var di) && di is string dis && dis.Length > 0) settings.DiscordImage = dis;
+                if (json.TryGetValue("closeToTray", out var ct)) settings.CloseToTray = Convert.ToBoolean(ct);
                 return settings;
             }
             catch
@@ -112,6 +116,7 @@ namespace PoroTool
                     ["discordShowRank"] = DiscordShowRank,
                     ["discordRankQueue"] = DiscordRankQueue,
                     ["discordImage"] = DiscordImage,
+                    ["closeToTray"] = CloseToTray,
                 };
                 var path = FilePath;
                 Directory.CreateDirectory(Path.GetDirectoryName(path));

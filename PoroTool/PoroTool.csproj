@@ -10,19 +10,14 @@
     <ApplicationIcon>logo.ico</ApplicationIcon>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Product>Poro Tool</Product>
-    <Version>1.8.0</Version>
+    <!-- Releases are tagged major.minor with an optional hotfix letter (1.10a).
+         Version must be numeric, so it carries the letter as a fourth part;
+         InformationalVersion is the name shown in the app and compared to the release tag. -->
+    <Version>2.0.0.0</Version>
+    <InformationalVersion>2.0</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="WebSocketSharp" Version="1.0.3-rc11" />
-    <!-- Costura embeds websocket-sharp.dll into the exe, so it works as a single portable file. -->
-    <PackageReference Include="Costura.Fody" Version="5.7.0">
-      <PrivateAssets>all</PrivateAssets>
-    </PackageReference>
-    <PackageReference Include="Fody" Version="6.6.3">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

@@ -43,6 +43,7 @@ namespace PoroTool
             InitializeComponent();
             Icon = new Icon(typeof(MainForm), "logo.ico");
             ApplyTheme();
+            AddSettingsButton();
         }
 
         private void ApplyTheme()
@@ -94,6 +95,18 @@ namespace PoroTool
 
         private void MainForm_Load(object sender, EventArgs e)
         {
+            InitializeApp();
+        }
+
+        /// <summary>
+        /// Sets everything up once - from Load when the window opens, or right
+        /// away when it starts hidden in the tray (Load doesn't fire then).
+        /// </summary>
+        private void InitializeApp()
+        {
+            if (appInitialized) return;
+            appInitialized = true;
+
             league = new LeagueConnection();
             league.OnConnected += () =>
                 SetStatusSafe(RestartDodgeWindowOpen ? "League is back after the dodge." : "Connected to the League client.", StatusKind.Success);
@@ -103,6 +116,7 @@ namespace PoroTool
                 else SetStatusSafe("League client closed. Waiting for it to come back...", StatusKind.Error);
             };
             InitLive();
+            InitTray();
             InitDiscord();
             InitUpdates();
             SetStatus("Waiting for the League client...");

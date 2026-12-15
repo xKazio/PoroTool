@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Threading.Tasks;
@@ -28,9 +28,6 @@ namespace PoroTool
         private const string EmblemUrl = "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-shared-components/global/default/";
         private const string ProfileIconUrl = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/profile-icons/";
 
-        // Hovering the big image shows this; clicking it opens the repo.
-        private const string ProjectUrl = "https://github.com/xKazio/PoroTool";
-        private const string ProjectHoverText = "github.com/xKazio/PoroTool";
 
         private DiscordRpc discord;
 
@@ -126,7 +123,11 @@ namespace PoroTool
 
                     long iconId = LongOf(me, "profileIconId");
                     if (string.IsNullOrEmpty(largeImage) && iconId > 0) largeImage = ProfileIconUrl + iconId + ".jpg";
-                    largeText = ProjectHoverText;
+                    // Hovering the big image shows the Riot ID (Name#TAG).
+                    string gameName = StringOf(me, "gameName");
+                    string tagLine = StringOf(me, "tagLine");
+                    largeText = string.IsNullOrEmpty(gameName) ? StringOf(me, "displayName")
+                              : string.IsNullOrEmpty(tagLine) ? gameName : gameName + "#" + tagLine;
 
                     if (liveSettings.DiscordShowRank)
                     {
@@ -147,7 +148,7 @@ namespace PoroTool
                 // The pipe write can block while Discord is busy: off the UI thread.
                 long? startedAt = discordStartedAt;
                 await Task.Run(() => discord.SetActivity(details, state, startedAt,
-                                                         largeImage, largeText, smallImage, smallText, ProjectUrl));
+                                                         largeImage, largeText, smallImage, smallText));
 
                 UpdateDiscordUi(details + " - " + state);
             }
@@ -428,7 +429,7 @@ namespace PoroTool
             layout.Controls.Add(MakeLabeled("Big image", imageBox));
             layout.Controls.Add(MakeMutedLabel(
                 "Champion and skin show up from champ select through the end of the game; the rest of the time " +
-                "it's your summoner icon. Hovering the big image shows a link to Poro Tool on GitHub, clicking it opens the page.", 460));
+                "it's your summoner icon. Hovering the big image shows your Riot ID.", 460));
             layout.Controls.Add(discordStateLabel);
             layout.Controls.Add(MakeMutedLabel(
                 "Tip: League can set its own Discord status too. Turn that off in the client " +

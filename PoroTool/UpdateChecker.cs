@@ -26,7 +26,7 @@ namespace PoroTool
         }
 
         /// <summary>
-        /// The running version, e.g. "1.6.0". The SDK appends "+commit" to the
+        /// The running version, e.g. "1.10a". The SDK appends "+commit" to the
         /// informational version, which is cut off here.
         /// </summary>
         public static string CurrentVersion
@@ -75,9 +75,9 @@ namespace PoroTool
         }
 
         /// <summary>
-        /// Compares versions like "v1.6.0", "1.5.0a", "1.5.0-a" or "1.7.0-beta2".
+        /// Compares versions like "v1.10", "1.10a", "1.6.0", "1.5.0-a" or "1.7.0-beta2".
         /// A trailing letter is a hotfix and sorts after the plain version
-        /// (1.5.0a &gt; 1.5.0, the way the releases are tagged); alpha/beta/rc/pre
+        /// (1.10a &gt; 1.10, the way the releases are tagged); alpha/beta/rc/pre
         /// suffixes are pre-releases and sort before it.
         /// </summary>
         public static int CompareVersions(string a, string b)

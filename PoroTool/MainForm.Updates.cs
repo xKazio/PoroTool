@@ -67,6 +67,13 @@ namespace PoroTool
                 if (release.Tag == updateNotifiedTag) return;
                 updateNotifiedTag = release.Tag;
 
+                // Running hidden in the tray: a notification instead of a dialog out of nowhere.
+                if (!Visible)
+                {
+                    ShowTrayBalloon("Poro Tool update", release.Name + " is out. Click to open the download page.", OpenLatestRelease);
+                    return;
+                }
+
                 var answer = MessageBox.Show(this,
                     "A new version of Poro Tool is out: " + release.Name + " (you have " + UpdateChecker.CurrentVersion + ").\n\n" +
                     "Click OK to open the download page on GitHub.",
