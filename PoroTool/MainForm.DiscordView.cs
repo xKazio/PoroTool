@@ -85,6 +85,8 @@ namespace PoroTool
         }
 
         private bool discordUpdating;
+        // True once the presence was cleared because League isn't running.
+        private bool discordCleared;
 
         private async Task UpdateDiscordPresence()
         {
@@ -101,14 +103,22 @@ namespace PoroTool
                     return;
                 }
 
-                string details, state, largeImage = "", largeText = "", smallImage = "", smallText = "";
-
+                // Without the League client there is nothing to show: no
+                // "playing League" while it isn't even running.
                 if (!league.IsConnected)
                 {
-                    details = "League of Legends";
-                    state = "In Client";
+                    if (!discordCleared)
+                    {
+                        await Task.Run(() => discord.ClearActivity());
+                        discordCleared = true;
+                        discordLastKey = "";
+                    }
+                    UpdateDiscordUi("Waiting for League...");
+                    return;
                 }
-                else
+
+                string details, state, largeImage = "", largeText = "", smallImage = "", smallText = "";
+
                 {
                     string phase = await league.Get("/lol-gameflow/v1/gameflow-phase") as string ?? "None";
                     details = await CurrentQueueNameAsync(phase);
@@ -134,6 +144,12 @@ namespace PoroTool
                         var rank = await CurrentRankAsync();
                         smallText = rank.Text;
                         if (!string.IsNullOrEmpty(rank.Tier)) smallImage = EmblemUrl + rank.Tier + ".png";
+
+                        // Discord's activity card shows one tooltip for the whole
+                        // picture - the rank crest sits on it and its own text never
+                        // appears - so the rank goes into the big image's text too.
+                        if (!string.IsNullOrEmpty(rank.Text))
+                            largeText = string.IsNullOrEmpty(largeText) ? rank.Text : largeText + " · " + rank.Text;
                     }
                 }
 
@@ -149,6 +165,7 @@ namespace PoroTool
                 long? startedAt = discordStartedAt;
                 await Task.Run(() => discord.SetActivity(details, state, startedAt,
                                                          largeImage, largeText, smallImage, smallText));
+                discordCleared = false;
 
                 UpdateDiscordUi(details + " - " + state);
             }
@@ -429,7 +446,7 @@ namespace PoroTool
             layout.Controls.Add(MakeLabeled("Big image", imageBox));
             layout.Controls.Add(MakeMutedLabel(
                 "Champion and skin show up from champ select through the end of the game; the rest of the time " +
-                "it's your summoner icon. Hovering the big image shows your Riot ID.", 460));
+                "it's your summoner icon. Hovering the picture shows your Riot ID and rank. Nothing shows while League isn't running.", 460));
             layout.Controls.Add(discordStateLabel);
             layout.Controls.Add(MakeMutedLabel(
                 "Tip: League can set its own Discord status too. Turn that off in the client " +
