@@ -369,21 +369,12 @@ namespace PoroTool
 
         private void BuildDiscordView(Panel panel)
         {
-            var layout = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoScroll = true
-            };
+            // ----- Status -----
 
-            layout.Controls.Add(MakeHeading("Discord status"));
-            layout.Controls.Add(MakeMutedLabel(
-                "Shows League on your own Discord profile - queue, lobby state, your summoner icon " +
-                "(or the champion / skin you're playing) and your rank. It connects to Discord by itself; there is nothing to set up.", 460));
+            var statusCard = new Card("Status");
+            FitToCard(statusCard);
 
-            var enabled = new ToggleSwitch { Text = "Show my League status on Discord", Checked = liveSettings.DiscordEnabled, Margin = new Padding(0, 4, 0, 8) };
-            Theme.StyleCheckBox(enabled);
+            var enabled = new RowSwitch { Checked = liveSettings.DiscordEnabled };
             enabled.CheckedChanged += (s, e) =>
             {
                 liveSettings.DiscordEnabled = enabled.Checked;
@@ -392,11 +383,34 @@ namespace PoroTool
                 else StopDiscord(announce: true);
             };
 
-            var showRank = new ToggleSwitch { Text = "Show my rank on the small icon", Checked = liveSettings.DiscordShowRank, Margin = new Padding(0, 0, 0, 8) };
-            Theme.StyleCheckBox(showRank);
+            discordStateLabel = new WrapLabel
+            {
+                Font = Theme.CardStrongFont,
+                ForeColor = Theme.TextPrimary,
+                Margin = new Padding(0, 0, 0, Theme.Space3),
+                Text = "Status: " + (liveSettings.DiscordEnabled ? "starting..." : "Off")
+            };
+
+            statusCard.Body.Controls.Add(MakeCardText(
+                "Shows League on your own Discord profile: queue, lobby state, a picture and your rank. " +
+                "It connects to Discord by itself; there is nothing to set up. " +
+                "Nothing shows while League isn't running."));
+            statusCard.Body.Controls.Add(MakeSwitchRow(enabled, "Show my League status on Discord"));
+            statusCard.Body.Controls.Add(discordStateLabel);
+            statusCard.Body.Controls.Add(MakeCardText(
+                "Tip: League can set its own Discord status too. Turn that off in the client " +
+                "(Settings > Discord) so you don't see it twice."));
+
+            // ----- Rank -----
+
+            var rankCard = new Card("Rank");
+            FitToCard(rankCard);
+            var rankCardBody = rankCard.Body;
+
+            var showRank = new RowSwitch { Checked = liveSettings.DiscordShowRank };
             showRank.CheckedChanged += (s, e) => { liveSettings.DiscordShowRank = showRank.Checked; liveSettings.Save(); discordLastKey = ""; };
 
-            var rankQueueBox = new PoroComboBox { Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 10) };
+            var rankQueueBox = new PoroComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 10) };
             Theme.StyleComboBox(rankQueueBox);
             rankQueueBox.Items.Add(new Choice("Solo/Duo", "RANKED_SOLO_5x5"));
             rankQueueBox.Items.Add(new Choice("Flex", "RANKED_FLEX_SR"));
@@ -409,7 +423,16 @@ namespace PoroTool
                 if (rankQueueBox.SelectedItem is Choice c) { liveSettings.DiscordRankQueue = c.Value; liveSettings.Save(); discordLastKey = ""; }
             };
 
-            var imageBox = new PoroComboBox { Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 10) };
+            rankCardBody.Controls.Add(MakeCardText("The crest sits in the corner of the picture. Hovering the picture shows your Riot ID and rank."));
+            rankCardBody.Controls.Add(MakeSwitchRow(showRank, "Show my rank on the small icon"));
+            rankCardBody.Controls.Add(MakeLabeled("Rank to show", rankQueueBox));
+
+            // ----- Picture -----
+
+            var pictureCard = new Card("Picture");
+            FitToCard(pictureCard);
+
+            var imageBox = new PoroComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 10) };
             Theme.StyleComboBox(imageBox);
             imageBox.Items.Add(new Choice("Summoner icon", "summoner"));
             imageBox.Items.Add(new Choice("Champion icon", "champion"));
@@ -427,27 +450,12 @@ namespace PoroTool
                 }
             };
 
-            discordStateLabel = new Label
-            {
-                AutoSize = true,
-                Font = Theme.SectionFont,
-                ForeColor = Theme.TextMuted,
-                Margin = new Padding(2, 0, 0, 10),
-                Text = "Status: " + (liveSettings.DiscordEnabled ? "starting..." : "Off")
-            };
+            pictureCard.Body.Controls.Add(MakeCardText(
+                "Champion and skin show up from champ select through the end of the game; " +
+                "the rest of the time it's your summoner icon."));
+            pictureCard.Body.Controls.Add(MakeLabeled("Big image", imageBox));
 
-            layout.Controls.Add(enabled);
-            layout.Controls.Add(showRank);
-            layout.Controls.Add(MakeLabeled("Rank to show", rankQueueBox));
-            layout.Controls.Add(MakeLabeled("Big image", imageBox));
-            layout.Controls.Add(MakeMutedLabel(
-                "Champion and skin show up from champ select through the end of the game; the rest of the time " +
-                "it's your summoner icon. Hovering the picture shows your Riot ID and rank. Nothing shows while League isn't running.", 460));
-            layout.Controls.Add(discordStateLabel);
-            layout.Controls.Add(MakeMutedLabel(
-                "Tip: League can set its own Discord status too. Turn that off in the client " +
-                "(Settings > Discord) so you don't see it twice.", 460));
-            panel.Controls.Add(layout);
+            ShowCards(panel, statusCard, rankCard, pictureCard);
         }
 
         private void UpdateDiscordUi(string text)
