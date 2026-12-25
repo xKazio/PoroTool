@@ -16,6 +16,9 @@ namespace PoroTool
         public int AcceptDelay { get; set; } = 2000;
         public string Provider { get; set; } = "opgg";
 
+        /// <summary>Fill in what the client doesn't know (win rate, champion record) from u.gg, by Riot ID.</summary>
+        public bool UggPlayerStats { get; set; } = true;
+
         // Ragequeue: which queue to spin up and what to pick/ban in champ select.
         public int QueueId { get; set; } = 450;
         public string RoleFirst { get; set; } = "MIDDLE";
@@ -56,6 +59,7 @@ namespace PoroTool
                 if (json.TryGetValue("autoOpen", out var o)) settings.AutoOpen = Convert.ToBoolean(o);
                 if (json.TryGetValue("acceptDelay", out var d)) settings.AcceptDelay = Convert.ToInt32(d);
                 if (json.TryGetValue("provider", out var p) && p is string s && s.Length > 0) settings.Provider = s;
+                if (json.TryGetValue("uggPlayerStats", out var ups)) settings.UggPlayerStats = Convert.ToBoolean(ups);
                 if (json.TryGetValue("queueId", out var q)) settings.QueueId = Convert.ToInt32(q);
                 if (json.TryGetValue("roleFirst", out var r1) && r1 is string rs1 && rs1.Length > 0) settings.RoleFirst = rs1;
                 if (json.TryGetValue("roleSecond", out var r2) && r2 is string rs2 && rs2.Length > 0) settings.RoleSecond = rs2;
@@ -100,6 +104,7 @@ namespace PoroTool
                     ["autoOpen"] = AutoOpen,
                     ["acceptDelay"] = AcceptDelay,
                     ["provider"] = Provider,
+                    ["uggPlayerStats"] = UggPlayerStats,
                     ["queueId"] = QueueId,
                     ["roleFirst"] = RoleFirst,
                     ["roleSecond"] = RoleSecond,

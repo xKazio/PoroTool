@@ -56,7 +56,7 @@ namespace PoroTool
                 backgroundSearchTimer.Start();
             };
 
-            backgroundBackButton = new Button
+            backgroundBackButton = new PoroButton
             {
                 Text = "← Champions",
                 Size = new Size(120, 28),

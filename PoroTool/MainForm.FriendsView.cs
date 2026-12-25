@@ -74,17 +74,17 @@ namespace PoroTool
             var searchTextBox = new TextBox { Width = 220, Margin = new Padding(0, 0, 8, 0) };
             Theme.StyleTextBox(searchTextBox);
 
-            var refreshButton = new Button { Text = "Refresh", Size = new Size(90, 27), Margin = new Padding(0, 0, 8, 0) };
+            var refreshButton = new PoroButton { Text = "Refresh", Size = new Size(90, 27), Margin = new Padding(0, 0, 8, 0) };
             Theme.StyleButton(refreshButton);
             refreshButton.TextAlign = ContentAlignment.MiddleCenter;
             refreshButton.Padding = Padding.Empty;
 
-            var selectAllButton = new Button { Text = "Select all", Size = new Size(90, 27), Margin = new Padding(0, 0, 8, 0) };
+            var selectAllButton = new PoroButton { Text = "Select all", Size = new Size(90, 27), Margin = new Padding(0, 0, 8, 0) };
             Theme.StyleButton(selectAllButton);
             selectAllButton.TextAlign = ContentAlignment.MiddleCenter;
             selectAllButton.Padding = Padding.Empty;
 
-            var selectNoneButton = new Button { Text = "Select none", Size = new Size(90, 27), Margin = new Padding(0) };
+            var selectNoneButton = new PoroButton { Text = "Select none", Size = new Size(90, 27), Margin = new Padding(0) };
             Theme.StyleButton(selectNoneButton);
             selectNoneButton.TextAlign = ContentAlignment.MiddleCenter;
             selectNoneButton.Padding = Padding.Empty;
@@ -114,10 +114,10 @@ namespace PoroTool
                 Text = "Selected 0 of 0"
             };
 
-            var unfriendButton = new Button { Text = "Unfriend selected", Size = new Size(170, 34), Margin = new Padding(0, 0, 8, 0), Enabled = false };
+            var unfriendButton = new PoroButton { Text = "Unfriend selected", Size = new Size(170, 34), Margin = new Padding(0, 0, 8, 0), Enabled = false };
             Theme.StylePrimaryButton(unfriendButton);
 
-            var blockButton = new Button { Text = "Block selected", Size = new Size(170, 34), Margin = new Padding(0), Enabled = false };
+            var blockButton = new PoroButton { Text = "Block selected", Size = new Size(170, 34), Margin = new Padding(0), Enabled = false };
             Theme.StylePrimaryButton(blockButton);
             blockButton.ForeColor = Theme.Error;
             blockButton.FlatAppearance.BorderColor = Theme.Error;

@@ -17,8 +17,8 @@ namespace PoroTool
         public static readonly string StartTab = Environment.GetEnvironmentVariable("POROTOOL_TAB") ?? "";
         /// <summary>File the animation frame times are appended to.</summary>
         public static readonly string PerfLog = Environment.GetEnvironmentVariable("POROTOOL_PERF") ?? "";
-        /// <summary>Keeps the window outside the screens, without taking focus.</summary>
-        public static readonly bool OffScreen = Environment.GetEnvironmentVariable("POROTOOL_OFFSCREEN") == "1";
+        /// <summary>Opens the window behind all others (on a second screen if there is one), without taking focus.</summary>
+        public static readonly bool Background = Environment.GetEnvironmentVariable("POROTOOL_BACKGROUND") == "1";
         public static bool Active => Profile.Length > 0;
 
         public static (string AuthToken, string Port, string RiotToken, string RiotPort)? Credentials
@@ -33,7 +33,7 @@ namespace PoroTool
         public const string Profile = "";
         public const string StartTab = "";
         public const string PerfLog = "";
-        public const bool OffScreen = false;
+        public const bool Background = false;
         public const bool Active = false;
         public static (string AuthToken, string Port, string RiotToken, string RiotPort)? Credentials => null;
 #endif

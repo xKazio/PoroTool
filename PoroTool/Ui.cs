@@ -239,6 +239,51 @@ namespace PoroTool
     }
 
     /// <summary>
+    /// ComboBox without the white frame and button Windows gives it: the border
+    /// and arrow are drawn over the finished control. Style it with
+    /// Theme.StyleComboBox like any other.
+    /// </summary>
+    class PoroComboBox : ComboBox
+    {
+        private bool hot;
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot = false; Invalidate(); }
+        protected override void OnEnter(EventArgs e) { base.OnEnter(e); Invalidate(); }
+        protected override void OnLeave(EventArgs e) { base.OnLeave(e); Invalidate(); }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            const int wmPaint = 0x000F, wmPrintClient = 0x0318;
+            if (m.Msg != wmPaint && m.Msg != wmPrintClient) return;
+
+            using (var g = m.Msg == wmPrintClient ? Graphics.FromHdc(m.WParam) : Graphics.FromHwnd(Handle))
+            {
+                var fill = !Enabled ? Theme.SurfaceAlt : hot ? Theme.SurfaceHover : Theme.Surface;
+                int arrow = SystemInformation.VerticalScrollBarWidth + 2;
+                var button = new Rectangle(Width - arrow, 0, arrow, Height);
+                using (var brush = new SolidBrush(fill)) g.FillRectangle(brush, button);
+                if (!Enabled)
+                {
+                    // The system paints a disabled box light grey; redo the text part too.
+                    using (var brush = new SolidBrush(fill)) g.FillRectangle(brush, ClientRectangle);
+                    Draw.Text(g, Text, Font, new Rectangle(5, 0, Width - arrow - 6, Height), Theme.Mix(Theme.TextMuted, fill, 0.35));
+                }
+                using (var pen = new Pen(Focused || DroppedDown ? Theme.Pink : Theme.Hairline))
+                    g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+                if (Enabled)
+                    using (var edge = new Pen(Theme.Surface)) g.DrawRectangle(edge, 1, 1, Width - arrow - 2, Height - 3);
+
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float cx = button.X + button.Width / 2f - 1, cy = Height / 2f;
+                using (var pen = new Pen(Enabled ? Theme.TextMuted : Theme.Hairline, 1.6f))
+                    g.DrawLines(pen, new[] { new PointF(cx - 4, cy - 2), new PointF(cx, cy + 2), new PointF(cx + 4, cy - 2) });
+            }
+        }
+    }
+
+    /// <summary>
     /// A rounded card for ordinary controls: put a title on it and add children
     /// to Body, which stacks them top to bottom and scrolls if it has to.
     /// </summary>

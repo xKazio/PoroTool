@@ -78,7 +78,7 @@ namespace PoroTool
             };
             top.Controls.Add(summary);
 
-            var buyButton = new Button { Text = "Buy", Size = new Size(260, 36), Margin = new Padding(0, 0, 0, 4), Enabled = false };
+            var buyButton = new PoroButton { Text = "Buy", Size = new Size(260, 36), Margin = new Padding(0, 0, 0, 4), Enabled = false };
             Theme.StylePrimaryButton(buyButton);
             top.Controls.Add(buyButton);
 

@@ -679,12 +679,12 @@ namespace PoroTool
             layout.Controls.Add(MakeHeading("Ragequeue"));
             layout.Controls.Add(MakeMutedLabel("One click: creates the lobby, queues up and instantly accepts the ready check. Auto pick and ban work in every champ select while enabled.", 460));
 
-            var queueBox = new ComboBox { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
+            var queueBox = new PoroComboBox { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
             Theme.StyleComboBox(queueBox);
 
-            var firstRoleBox = new ComboBox { Width = 106, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 8, 0) };
+            var firstRoleBox = new PoroComboBox { Width = 106, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 8, 0) };
             Theme.StyleComboBox(firstRoleBox);
-            var secondRoleBox = new ComboBox { Width = 106, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0) };
+            var secondRoleBox = new PoroComboBox { Width = 106, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0) };
             Theme.StyleComboBox(secondRoleBox);
             foreach (var role in Roles)
             {
@@ -767,15 +767,15 @@ namespace PoroTool
 
             var banBox = MakeChampionBox();
 
-            var autoPickCheck = new CheckBox { Text = "Auto pick && lock", Checked = liveSettings.AutoPick, Margin = new Padding(0, 2, 0, 2) };
+            var autoPickCheck = new ToggleSwitch { Text = "Auto pick && lock", Checked = liveSettings.AutoPick, Margin = new Padding(0, 2, 0, 2) };
             Theme.StyleCheckBox(autoPickCheck);
             autoPickCheck.CheckedChanged += (s, e) => { liveSettings.AutoPick = autoPickCheck.Checked; liveSettings.Save(); };
 
-            var autoBanCheck = new CheckBox { Text = "Auto ban", Checked = liveSettings.AutoBan, Margin = new Padding(0, 2, 0, 2) };
+            var autoBanCheck = new ToggleSwitch { Text = "Auto ban", Checked = liveSettings.AutoBan, Margin = new Padding(0, 2, 0, 2) };
             Theme.StyleCheckBox(autoBanCheck);
             autoBanCheck.CheckedChanged += (s, e) => { liveSettings.AutoBan = autoBanCheck.Checked; liveSettings.Save(); };
 
-            var autoRunesCheck = new CheckBox
+            var autoRunesCheck = new ToggleSwitch
             {
                 Text = "Auto runes from u.gg for your champion and assigned role",
                 Checked = liveSettings.AutoRunes,
@@ -816,7 +816,7 @@ namespace PoroTool
                 Margin = new Padding(0, 0, 0, 8)
             };
 
-            var autoDodgeCheck = new CheckBox
+            var autoDodgeCheck = new ToggleSwitch
             {
                 Text = "Auto dodge when one of these is locked, then re-queue after the dodge timer",
                 Checked = liveSettings.AutoDodge,
@@ -835,7 +835,7 @@ namespace PoroTool
             };
             autoDodgeCheckBox = autoDodgeCheck;
 
-            var dodgeOnceCheck = new CheckBox
+            var dodgeOnceCheck = new ToggleSwitch
             {
                 Text = "Dodge only once (turn auto dodge off after the first dodge)",
                 Checked = liveSettings.DodgeOnce,
@@ -863,7 +863,7 @@ namespace PoroTool
                 dodgeListBox.Items.Remove(choice);
             };
 
-            var mentalCheck = new CheckBox
+            var mentalCheck = new ToggleSwitch
             {
                 Text = "MENTAL - block Ranked Solo/Duo (queueing for it puts you straight back in the lobby)",
                 Checked = liveSettings.MentalMode,
@@ -883,7 +883,7 @@ namespace PoroTool
                 if (mentalCheck.Checked && currentPhase == "Matchmaking") _ = MentalCheckAsync();
             };
 
-            var goButton = new Button { Text = "Ragequeue now", Size = new Size(220, 40), Margin = new Padding(0, 0, 0, 8) };
+            var goButton = new PoroButton { Text = "Ragequeue now", Size = new Size(220, 40), Margin = new Padding(0, 0, 0, 8) };
             Theme.StylePrimaryButton(goButton);
             goButton.Click += async (s, e) =>
             {
@@ -934,7 +934,7 @@ namespace PoroTool
 
         private static Button MakeSmallButton(string text)
         {
-            var button = new Button { Text = text, Size = new Size(70, 27), Margin = new Padding(0, 0, 8, 0) };
+            var button = new PoroButton { Text = text, Size = new Size(70, 27), Margin = new Padding(0, 0, 8, 0) };
             Theme.StyleButton(button);
             button.TextAlign = ContentAlignment.MiddleCenter;
             button.Padding = Padding.Empty;
@@ -954,7 +954,7 @@ namespace PoroTool
 
         private ComboBox MakeChampionBox()
         {
-            var box = new ComboBox
+            var box = new PoroComboBox
             {
                 Width = 220,
                 DropDownStyle = ComboBoxStyle.DropDown,

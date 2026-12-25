@@ -382,7 +382,7 @@ namespace PoroTool
                 "Shows League on your own Discord profile - queue, lobby state, your summoner icon " +
                 "(or the champion / skin you're playing) and your rank. It connects to Discord by itself; there is nothing to set up.", 460));
 
-            var enabled = new CheckBox { Text = "Show my League status on Discord", Checked = liveSettings.DiscordEnabled, Margin = new Padding(0, 4, 0, 8) };
+            var enabled = new ToggleSwitch { Text = "Show my League status on Discord", Checked = liveSettings.DiscordEnabled, Margin = new Padding(0, 4, 0, 8) };
             Theme.StyleCheckBox(enabled);
             enabled.CheckedChanged += (s, e) =>
             {
@@ -392,11 +392,11 @@ namespace PoroTool
                 else StopDiscord(announce: true);
             };
 
-            var showRank = new CheckBox { Text = "Show my rank on the small icon", Checked = liveSettings.DiscordShowRank, Margin = new Padding(0, 0, 0, 8) };
+            var showRank = new ToggleSwitch { Text = "Show my rank on the small icon", Checked = liveSettings.DiscordShowRank, Margin = new Padding(0, 0, 0, 8) };
             Theme.StyleCheckBox(showRank);
             showRank.CheckedChanged += (s, e) => { liveSettings.DiscordShowRank = showRank.Checked; liveSettings.Save(); discordLastKey = ""; };
 
-            var rankQueueBox = new ComboBox { Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 10) };
+            var rankQueueBox = new PoroComboBox { Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 10) };
             Theme.StyleComboBox(rankQueueBox);
             rankQueueBox.Items.Add(new Choice("Solo/Duo", "RANKED_SOLO_5x5"));
             rankQueueBox.Items.Add(new Choice("Flex", "RANKED_FLEX_SR"));
@@ -409,7 +409,7 @@ namespace PoroTool
                 if (rankQueueBox.SelectedItem is Choice c) { liveSettings.DiscordRankQueue = c.Value; liveSettings.Save(); discordLastKey = ""; }
             };
 
-            var imageBox = new ComboBox { Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 10) };
+            var imageBox = new PoroComboBox { Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 10) };
             Theme.StyleComboBox(imageBox);
             imageBox.Items.Add(new Choice("Summoner icon", "summoner"));
             imageBox.Items.Add(new Choice("Champion icon", "champion"));

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -277,6 +277,15 @@ namespace PoroTool
 
         // ---------- Dark system parts ----------
 
+        /// <summary>
+        /// Lets Windows draw this process's scroll bars and menus dark. Call
+        /// before the first window; a no-op where the system can't (before 1903).
+        /// </summary>
+        public static void AllowDarkSystemParts()
+        {
+            try { NativeMethods.SetPreferredAppMode(1); } catch { }
+        }
+
         /// <summary>Dark scroll bars and drop-down arrows where Windows has them (1809+); a no-op elsewhere.</summary>
         public static void DarkScrollBars(Control control, string themeName = "DarkMode_Explorer")
         {
@@ -317,6 +326,10 @@ namespace PoroTool
         {
             [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
             public static extern int SetWindowTheme(IntPtr hWnd, string subAppName, string subIdList);
+
+            // Exported by number only; the same call Explorer and other dark-themed desktop apps make.
+            [DllImport("uxtheme.dll", EntryPoint = "#135")]
+            public static extern int SetPreferredAppMode(int mode);
 
             [DllImport("dwmapi.dll")]
             public static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);

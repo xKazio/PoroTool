@@ -79,18 +79,18 @@ namespace PoroTool
             layout.Controls.Add(MakeHeading("Chat rank"));
             layout.Controls.Add(MakeMutedLabel("The rank friends see when hovering your icon in chat. Visual only.", 420));
 
-            var queueBox = new ComboBox { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
+            var queueBox = new PoroComboBox { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
             Theme.StyleComboBox(queueBox);
             queueBox.Items.Add(new Choice("Solo/Duo", "RANKED_SOLO_5x5"));
             queueBox.Items.Add(new Choice("TFT", "RANKED_TFT"));
             queueBox.SelectedIndex = 0;
 
-            var tierBox = new ComboBox { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
+            var tierBox = new PoroComboBox { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
             Theme.StyleComboBox(tierBox);
             tierBox.Items.AddRange(ChatRankTiers);
             tierBox.SelectedIndex = Array.IndexOf(ChatRankTiers, "CHALLENGER");
 
-            var divisionBox = new ComboBox { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 12) };
+            var divisionBox = new PoroComboBox { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 12) };
             Theme.StyleComboBox(divisionBox);
             divisionBox.Items.AddRange(ChatRankDivisions);
             divisionBox.SelectedIndex = Array.IndexOf(ChatRankDivisions, "NA");
@@ -102,7 +102,7 @@ namespace PoroTool
                     divisionBox.SelectedIndex = Array.IndexOf(ChatRankDivisions, "NA");
             };
 
-            var setButton = new Button { Text = "Set rank", Size = new Size(220, 34) };
+            var setButton = new PoroButton { Text = "Set rank", Size = new Size(220, 34) };
             Theme.StylePrimaryButton(setButton);
             setButton.Click += async (s, e) =>
             {
@@ -192,11 +192,11 @@ namespace PoroTool
                 Margin = new Padding(0)
             };
 
-            var setButton = new Button { Text = "Set status", Size = new Size(206, 34), Margin = new Padding(0, 0, 8, 0) };
+            var setButton = new PoroButton { Text = "Set status", Size = new Size(206, 34), Margin = new Padding(0, 0, 8, 0) };
             Theme.StylePrimaryButton(setButton);
             setButton.Click += async (s, e) => await SendStatusMessage(statusTextBox.Text);
 
-            var clearButton = new Button { Text = "Clear status", Size = new Size(206, 34), Margin = new Padding(0) };
+            var clearButton = new PoroButton { Text = "Clear status", Size = new Size(206, 34), Margin = new Padding(0) };
             Theme.StyleButton(clearButton);
             clearButton.Click += async (s, e) =>
             {
@@ -267,7 +267,7 @@ namespace PoroTool
             topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 80));
 
-            var methodBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 8, 0) };
+            var methodBox = new PoroComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 8, 0) };
             Theme.StyleComboBox(methodBox);
             methodBox.Items.AddRange(new object[] { "GET", "POST", "PUT", "PATCH", "DELETE" });
             methodBox.SelectedIndex = 0;
@@ -282,7 +282,7 @@ namespace PoroTool
             Theme.StyleTextBox(endpointTextBox);
             endpointTextBox.Font = Theme.MonoFont;
 
-            var sendButton = new Button { Text = "Send", Size = new Size(80, 28), Anchor = AnchorStyles.Left, Margin = new Padding(0) };
+            var sendButton = new PoroButton { Text = "Send", Size = new Size(80, 28), Anchor = AnchorStyles.Left, Margin = new Padding(0) };
             Theme.StylePrimaryButton(sendButton);
             sendButton.Click += async (s, e) =>
                 await SendConsoleRequest((string)methodBox.SelectedItem, endpointTextBox, bodyTextBox, responseTextBox);

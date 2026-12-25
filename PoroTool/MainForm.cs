@@ -16,15 +16,17 @@ namespace PoroTool
             InitializeComponent();
             Icon = new Icon(typeof(MainForm), "logo.ico");
             InitShell();
-            if (DevMode.OffScreen)
+            if (DevMode.Background)
             {
                 StartPosition = FormStartPosition.Manual;
-                Location = new Point(12000, 100);
+                var screen = Array.Find(Screen.AllScreens, other => !other.Primary) ?? Screen.PrimaryScreen;
+                Location = new Point(screen.WorkingArea.X + 20, screen.WorkingArea.Y + 20);
                 ShowInTaskbar = false;
+                Shown += (s, e) => SendToBack();
             }
         }
 
-        protected override bool ShowWithoutActivation => DevMode.OffScreen;
+        protected override bool ShowWithoutActivation => DevMode.Background;
 
         private static Image LoadEmbeddedIcon(string name)
         {

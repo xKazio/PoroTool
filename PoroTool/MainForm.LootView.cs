@@ -116,7 +116,7 @@ namespace PoroTool
 
             foreach (string label in labels)
             {
-                var option = new Button
+                var option = new PoroButton
                 {
                     Text = label,
                     Size = new Size(196, 30),
@@ -191,7 +191,7 @@ namespace PoroTool
 
         private void RenderChests(List<JsonObject> items)
         {
-            ComboBox chestsComboBox = new ComboBox
+            ComboBox chestsComboBox = new PoroComboBox
             {
                 Name = nameof(chestsComboBox),
                 Width = 240,
@@ -257,7 +257,7 @@ namespace PoroTool
                 Margin = new Padding(0, 3, 4, 3)
             };
 
-            ComboBox chestsRecipeComboBox = new ComboBox
+            ComboBox chestsRecipeComboBox = new PoroComboBox
             {
                 Name = nameof(chestsRecipeComboBox),
                 Width = 240,

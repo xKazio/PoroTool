@@ -250,15 +250,15 @@ namespace PoroTool
             layout.Controls.Add(MakeHeading("Live lobby"));
             layout.Controls.Add(MakeMutedLabel("Reveals your champ-select teammates from the local client and can auto-accept the ready check. Nothing leaves your PC.", 440));
 
-            var autoAccept = new CheckBox { Text = "Auto-accept the ready check", Checked = liveSettings.AutoAccept, Margin = new Padding(0, 4, 0, 4) };
+            var autoAccept = new ToggleSwitch { Text = "Auto-accept the ready check", Checked = liveSettings.AutoAccept, Margin = new Padding(0, 4, 0, 4) };
             Theme.StyleCheckBox(autoAccept);
             autoAccept.CheckedChanged += (s, e) => { liveSettings.AutoAccept = autoAccept.Checked; liveSettings.Save(); };
 
-            var autoOpen = new CheckBox { Text = "Auto-open multi-search in champ select", Checked = liveSettings.AutoOpen, Margin = new Padding(0, 4, 0, 8) };
+            var autoOpen = new ToggleSwitch { Text = "Auto-open multi-search in champ select", Checked = liveSettings.AutoOpen, Margin = new Padding(0, 4, 0, 8) };
             Theme.StyleCheckBox(autoOpen);
             autoOpen.CheckedChanged += (s, e) => { liveSettings.AutoOpen = autoOpen.Checked; liveSettings.Save(); };
 
-            var providerBox = new ComboBox { Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 12) };
+            var providerBox = new PoroComboBox { Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 12) };
             Theme.StyleComboBox(providerBox);
             foreach (var provider in MultiSearch.Providers) providerBox.Items.Add(new Choice(provider.Label, provider.Value));
             providerBox.SelectedIndex = Math.Max(0, Array.FindIndex(MultiSearch.Providers, p => p.Value == liveSettings.Provider));
@@ -276,7 +276,7 @@ namespace PoroTool
                 Text = "Status: " + FriendlyPhase(currentPhase)
             };
 
-            var openButton = new Button { Text = "Open multi-search", Size = new Size(200, 34), Margin = new Padding(0, 0, 0, 10) };
+            var openButton = new PoroButton { Text = "Open multi-search", Size = new Size(200, 34), Margin = new Padding(0, 0, 0, 10) };
             Theme.StylePrimaryButton(openButton);
             openButton.Click += (s, e) =>
             {
@@ -293,11 +293,11 @@ namespace PoroTool
                 Margin = new Padding(0)
             };
 
-            var dodgeNowButton = new Button { Text = "Dodge now", Size = new Size(200, 34), Margin = new Padding(0, 0, 0, 8) };
+            var dodgeNowButton = new PoroButton { Text = "Dodge now", Size = new Size(200, 34), Margin = new Padding(0, 0, 0, 8) };
             Theme.StyleButton(dodgeNowButton);
             dodgeNowButton.Click += (s, e) => DodgeNow();
 
-            dodgeArmCheckBox = new CheckBox { Text = "Dodge at last second", Checked = dodgeArmed, Margin = new Padding(0, 2, 0, 4) };
+            dodgeArmCheckBox = new ToggleSwitch { Text = "Dodge at last second", Checked = dodgeArmed, Margin = new Padding(0, 2, 0, 4) };
             Theme.StyleCheckBox(dodgeArmCheckBox);
             dodgeArmCheckBox.CheckedChanged += (s, e) =>
             {

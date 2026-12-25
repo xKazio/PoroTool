@@ -188,7 +188,7 @@ namespace PoroTool
 
             layout.Controls.Add(MakeHeading("Settings"));
 
-            var autostart = new CheckBox { Text = "Start Poro Tool with Windows", Checked = IsAutostartEnabled(), Margin = new Padding(0, 4, 0, 4) };
+            var autostart = new ToggleSwitch { Text = "Start Poro Tool with Windows", Checked = IsAutostartEnabled(), Margin = new Padding(0, 4, 0, 4) };
             Theme.StyleCheckBox(autostart);
             autostart.CheckedChanged += (s, e) =>
             {
@@ -198,7 +198,7 @@ namespace PoroTool
                     SetStatus("Couldn't change the Windows startup entry.", StatusKind.Error);
             };
 
-            var closeToTray = new CheckBox { Text = "Closing the window keeps Poro Tool running in the tray", Checked = liveSettings.CloseToTray, Margin = new Padding(0, 8, 0, 4) };
+            var closeToTray = new ToggleSwitch { Text = "Closing the window keeps Poro Tool running in the tray", Checked = liveSettings.CloseToTray, Margin = new Padding(0, 8, 0, 4) };
             Theme.StyleCheckBox(closeToTray);
             closeToTray.CheckedChanged += (s, e) => { liveSettings.CloseToTray = closeToTray.Checked; liveSettings.Save(); };
 

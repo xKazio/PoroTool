@@ -36,6 +36,7 @@ namespace PoroTool
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                Theme.AllowDarkSystemParts();
 
                 bool startHidden = args.Any(a => string.Equals(a, MainForm.TrayArgument, StringComparison.OrdinalIgnoreCase));
                 var form = new MainForm(startHidden);
