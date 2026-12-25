@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -667,24 +668,18 @@ namespace PoroTool
         private void BuildRagequeueView(Panel panel)
         {
             var token = viewCts.Token;
+            // Sized up front: everything is laid out once, before it has window
+            // handles, which is what makes opening the tab quick.
+            var row = new RagequeueColumns { Size = panel.DisplayRectangle.Size };
+            row.SuspendLayout();
 
-            var layout = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoScroll = true
-            };
+            // ----- Queue -----
 
-            layout.Controls.Add(MakeHeading("Ragequeue"));
-            layout.Controls.Add(MakeMutedLabel("One click: creates the lobby, queues up and instantly accepts the ready check. Auto pick and ban work in every champ select while enabled.", 460));
-
-            var queueBox = new PoroComboBox { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
+            var queueBox = new PoroComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             Theme.StyleComboBox(queueBox);
-
-            var firstRoleBox = new PoroComboBox { Width = 106, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 8, 0) };
+            var firstRoleBox = new PoroComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             Theme.StyleComboBox(firstRoleBox);
-            var secondRoleBox = new PoroComboBox { Width = 106, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0) };
+            var secondRoleBox = new PoroComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             Theme.StyleComboBox(secondRoleBox);
             foreach (var role in Roles)
             {
@@ -694,184 +689,18 @@ namespace PoroTool
             SelectChoice(firstRoleBox, liveSettings.RoleFirst);
             SelectChoice(secondRoleBox, liveSettings.RoleSecond);
 
-            var rolesRow = new FlowLayoutPanel
+            var goButton = new PoroButton { Text = "Ragequeue now", Height = 46 };
+            Theme.StylePrimaryButton(goButton);
+            goButton.Font = Theme.TitleFont;
+            goButton.Click += async (s, e) =>
             {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                WrapContents = false,
-                Margin = new Padding(0, 0, 0, 8)
-            };
-            rolesRow.Controls.Add(firstRoleBox);
-            rolesRow.Controls.Add(secondRoleBox);
-
-            // Pick list: tried top to bottom, skipping banned or taken champions.
-            var pickBox = MakeChampionBox();
-            pickBox.Margin = new Padding(0, 0, 8, 0);
-            var addPickButton = MakeSmallButton("Add");
-            var removePickButton = MakeSmallButton("Remove");
-            var upPickButton = MakeSmallButton("Up");
-            upPickButton.Width = 44;
-            removePickButton.Margin = new Padding(0, 0, 8, 0);
-
-            var pickRow = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                WrapContents = false,
-                Margin = new Padding(0, 0, 0, 4)
-            };
-            pickRow.Controls.Add(pickBox);
-            pickRow.Controls.Add(addPickButton);
-            pickRow.Controls.Add(removePickButton);
-            pickRow.Controls.Add(upPickButton);
-
-            var pickListBox = new ListBox
-            {
-                Width = 220,
-                Height = 62,
-                Font = Theme.RowFont,
-                BackColor = Theme.Surface,
-                ForeColor = Theme.TextPrimary,
-                BorderStyle = BorderStyle.FixedSingle,
-                Margin = new Padding(0, 0, 0, 8)
+                if (!(queueBox.SelectedItem is QueueChoice queue)) return;
+                goButton.Enabled = false;
+                try { await RagequeueNowAsync(queue); }
+                finally { if (!goButton.IsDisposed) goButton.Enabled = true; }
             };
 
-            addPickButton.Click += (s, e) =>
-            {
-                var choice = ChampionFromBox(pickBox);
-                if (choice == null || liveSettings.PickChampionIds.Contains(choice.Id)) return;
-                liveSettings.PickChampionIds.Add(choice.Id);
-                liveSettings.Save();
-                pickListBox.Items.Add(choice);
-                pickBox.SelectedIndex = -1;
-                pickBox.Text = "";
-            };
-            removePickButton.Click += (s, e) =>
-            {
-                if (!(pickListBox.SelectedItem is ChampChoice choice)) return;
-                liveSettings.PickChampionIds.Remove(choice.Id);
-                liveSettings.Save();
-                pickListBox.Items.Remove(choice);
-            };
-            upPickButton.Click += (s, e) =>
-            {
-                int index = pickListBox.SelectedIndex;
-                if (index <= 0 || !(pickListBox.SelectedItem is ChampChoice choice)) return;
-                pickListBox.Items.RemoveAt(index);
-                pickListBox.Items.Insert(index - 1, choice);
-                pickListBox.SelectedIndex = index - 1;
-                liveSettings.PickChampionIds.Remove(choice.Id);
-                liveSettings.PickChampionIds.Insert(index - 1, choice.Id);
-                liveSettings.Save();
-            };
-
-            var banBox = MakeChampionBox();
-
-            var autoPickCheck = new ToggleSwitch { Text = "Auto pick && lock", Checked = liveSettings.AutoPick, Margin = new Padding(0, 2, 0, 2) };
-            Theme.StyleCheckBox(autoPickCheck);
-            autoPickCheck.CheckedChanged += (s, e) => { liveSettings.AutoPick = autoPickCheck.Checked; liveSettings.Save(); };
-
-            var autoBanCheck = new ToggleSwitch { Text = "Auto ban", Checked = liveSettings.AutoBan, Margin = new Padding(0, 2, 0, 2) };
-            Theme.StyleCheckBox(autoBanCheck);
-            autoBanCheck.CheckedChanged += (s, e) => { liveSettings.AutoBan = autoBanCheck.Checked; liveSettings.Save(); };
-
-            var autoRunesCheck = new ToggleSwitch
-            {
-                Text = "Auto runes from u.gg for your champion and assigned role",
-                Checked = liveSettings.AutoRunes,
-                Margin = new Padding(0, 2, 0, 12),
-                AutoSize = true
-            };
-            Theme.StyleCheckBox(autoRunesCheck);
-            autoRunesCheck.AutoSize = true;
-            autoRunesCheck.CheckedChanged += (s, e) => { liveSettings.AutoRunes = autoRunesCheck.Checked; liveSettings.Save(); };
-
-            // Dodge list: champions that trigger an auto-dodge when locked.
-            var dodgeBox = MakeChampionBox();
-            dodgeBox.Margin = new Padding(0, 0, 8, 0);
-
-            var addDodgeButton = MakeSmallButton("Add");
-            var removeDodgeButton = MakeSmallButton("Remove");
-            removeDodgeButton.Margin = new Padding(0);
-
-            var dodgeRow = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                WrapContents = false,
-                Margin = new Padding(0, 0, 0, 4)
-            };
-            dodgeRow.Controls.Add(dodgeBox);
-            dodgeRow.Controls.Add(addDodgeButton);
-            dodgeRow.Controls.Add(removeDodgeButton);
-
-            var dodgeListBox = new ListBox
-            {
-                Width = 220,
-                Height = 76,
-                Font = Theme.RowFont,
-                BackColor = Theme.Surface,
-                ForeColor = Theme.TextPrimary,
-                BorderStyle = BorderStyle.FixedSingle,
-                Margin = new Padding(0, 0, 0, 8)
-            };
-
-            var autoDodgeCheck = new ToggleSwitch
-            {
-                Text = "Auto dodge when one of these is locked, then re-queue after the dodge timer",
-                Checked = liveSettings.AutoDodge,
-                Margin = new Padding(0, 2, 0, 12),
-                AutoSize = false,
-                Width = 460,
-                Height = 20
-            };
-            Theme.StyleCheckBox(autoDodgeCheck);
-            autoDodgeCheck.AutoSize = true;
-            autoDodgeCheck.CheckedChanged += (s, e) =>
-            {
-                if (suppressAutoDodgeEvent) return;
-                liveSettings.AutoDodge = autoDodgeCheck.Checked;
-                liveSettings.Save();
-            };
-            autoDodgeCheckBox = autoDodgeCheck;
-
-            var dodgeOnceCheck = new ToggleSwitch
-            {
-                Text = "Dodge only once (turn auto dodge off after the first dodge)",
-                Checked = liveSettings.DodgeOnce,
-                Margin = new Padding(0, 0, 0, 12),
-                AutoSize = true
-            };
-            Theme.StyleCheckBox(dodgeOnceCheck);
-            dodgeOnceCheck.CheckedChanged += (s, e) => { liveSettings.DodgeOnce = dodgeOnceCheck.Checked; liveSettings.Save(); };
-
-            addDodgeButton.Click += (s, e) =>
-            {
-                var choice = ChampionFromBox(dodgeBox);
-                if (choice == null || liveSettings.DodgeChampionIds.Contains(choice.Id)) return;
-
-                liveSettings.DodgeChampionIds.Add(choice.Id);
-                liveSettings.Save();
-                dodgeListBox.Items.Add(choice);
-            };
-
-            removeDodgeButton.Click += (s, e) =>
-            {
-                if (!(dodgeListBox.SelectedItem is ChampChoice choice)) return;
-                liveSettings.DodgeChampionIds.Remove(choice.Id);
-                liveSettings.Save();
-                dodgeListBox.Items.Remove(choice);
-            };
-
-            var mentalCheck = new ToggleSwitch
-            {
-                Text = "MENTAL - block Ranked Solo/Duo (queueing for it puts you straight back in the lobby)",
-                Checked = liveSettings.MentalMode,
-                Margin = new Padding(0, 0, 0, 12),
-                AutoSize = true
-            };
-            Theme.StyleCheckBox(mentalCheck);
-            mentalCheck.AutoSize = true;
+            var mentalCheck = MakeSwitch("MENTAL mode", liveSettings.MentalMode);
             mentalCheck.CheckedChanged += (s, e) =>
             {
                 liveSettings.MentalMode = mentalCheck.Checked;
@@ -883,20 +712,12 @@ namespace PoroTool
                 if (mentalCheck.Checked && currentPhase == "Matchmaking") _ = MentalCheckAsync();
             };
 
-            var goButton = new PoroButton { Text = "Ragequeue now", Size = new Size(220, 40), Margin = new Padding(0, 0, 0, 8) };
-            Theme.StylePrimaryButton(goButton);
-            goButton.Click += async (s, e) =>
-            {
-                if (!(queueBox.SelectedItem is QueueChoice queue)) return;
-                goButton.Enabled = false;
-                try { await RagequeueNowAsync(queue); }
-                finally { if (!goButton.IsDisposed) goButton.Enabled = true; }
-            };
-
+            var rolesLabel = TextBlock.Plain("");
             queueBox.SelectedIndexChanged += (s, e) =>
             {
                 if (!(queueBox.SelectedItem is QueueChoice queue)) return;
                 firstRoleBox.Enabled = secondRoleBox.Enabled = queue.Roles;
+                rolesLabel.Text = queue.Roles ? "Roles, first and second choice" : "Roles (this queue has none)";
                 liveSettings.QueueId = queue.Id;
                 liveSettings.Save();
             };
@@ -909,32 +730,383 @@ namespace PoroTool
                 if (secondRoleBox.SelectedItem is Choice c) { liveSettings.RoleSecond = c.Value; liveSettings.Save(); }
             };
 
-            layout.Controls.Add(MakeLabeled("Queue", queueBox));
-            layout.Controls.Add(MakeLabeled("Roles (primary / secondary)", rolesRow));
-            layout.Controls.Add(MakeLabeled("Pick order (if one is banned or taken, the next is picked)", pickRow));
-            layout.Controls.Add(pickListBox);
-            layout.Controls.Add(MakeLabeled("Champion to ban", banBox));
-            layout.Controls.Add(autoPickCheck);
-            layout.Controls.Add(autoBanCheck);
-            layout.Controls.Add(autoRunesCheck);
-            layout.Controls.Add(MakeLabeled("Dodge list", dodgeRow));
-            layout.Controls.Add(dodgeListBox);
-            layout.Controls.Add(autoDodgeCheck);
-            layout.Controls.Add(dodgeOnceCheck);
-            layout.Controls.Add(mentalCheck);
-            layout.Controls.Add(goButton);
-            layout.Controls.Add(MakeMutedLabel("Normal queue rules still apply (dodge timers, autofill). ARAM and Swiftplay have no pick phase, so auto pick/ban/dodge simply do nothing there. " +
-                                               "Riot no longer lets apps leave ranked/normal champ select, so an auto-dodge there closes League and starts it again before re-queueing.", 460));
-            panel.Controls.Add(layout);
+            var queueCard = new StackCard("Queue");
+            queueCard.Stack(TextBlock.Plain("Queue type"), 0);
+            queueCard.Stack(new StretchRow(queueBox), 3);
+            queueCard.Stack(rolesLabel, 10);
+            queueCard.Stack(new StretchRow(firstRoleBox, secondRoleBox), 3);
+            queueCard.Stack(goButton, 16);
+            queueCard.Stack(TextBlock.Plain("Creates the lobby, starts the search and accepts the ready check instantly."), 6);
+            queueCard.Stack(mentalCheck, 18);
+            queueCard.Stack(TextBlock.UnderSwitch("Blocks Ranked Solo/Duo: queueing for it puts you straight back in the lobby."), 0);
+            queueCard.StackFill(new Panel { BackColor = Theme.Surface }, 0, 16);   // keeps the note at the bottom, level with the one on the right
+            queueCard.Stack(TextBlock.Boxed("Auto pick, ban and dodge work in every champ select while they are on, not only after Ragequeue. " +
+                                        "ARAM and Swiftplay have no pick phase, so they do nothing there. " +
+                                        "Normal queue rules still apply (dodge timers, autofill)."), 0);
+
+            // ----- Pick and ban -----
+
+            // Pick list: tried top to bottom, skipping banned or taken champions.
+            var pickBox = MakeChampionBox();
+            var addPickButton = MakeSmallButton("Add");
+            var pickList = new ChampionList
+            {
+                Numbered = true, AccessibleName = "Champions to pick",
+                EmptyText = "No champions yet. Add a few: when one is banned or taken, the next one is picked."
+            };
+            pickList.SetItems(liveSettings.PickChampionIds);
+            // Always a new list: the automation may be reading the old one right now.
+            pickList.Changed += () => { liveSettings.PickChampionIds = pickList.Ids; liveSettings.Save(); };
+            addPickButton.Click += (s, e) => AddFromBox(pickBox, pickList);
+            AddOnEnter(pickBox, pickList);
+
+            var upPickButton = MakeSmallButton("Up");
+            var downPickButton = MakeSmallButton("Down");
+            var removePickButton = MakeSmallButton("Remove");
+            upPickButton.Click += (s, e) => pickList.MoveSelected(-1);
+            downPickButton.Click += (s, e) => pickList.MoveSelected(1);
+            removePickButton.Click += (s, e) => pickList.RemoveSelected();
+            EnableWithSelection(pickList, upPickButton, downPickButton, removePickButton);
+
+            var banBox = MakeChampionBox();
+            var banIcon = new ChampionIcon { Width = 26, ChampionId = liveSettings.BanChampionId };
+            banBox.SelectedIndexChanged += (s, e) =>
+            {
+                // Id 0 is also the loading entry, which is no choice.
+                if (banBox.Enabled && banBox.SelectedItem is ChampChoice c) banIcon.ChampionId = c.Id;
+            };
+
+            var autoPickCheck = MakeSwitch("Auto pick && lock", liveSettings.AutoPick);
+            autoPickCheck.CheckedChanged += (s, e) => { liveSettings.AutoPick = autoPickCheck.Checked; liveSettings.Save(); };
+            var autoBanCheck = MakeSwitch("Auto ban", liveSettings.AutoBan);
+            autoBanCheck.CheckedChanged += (s, e) => { liveSettings.AutoBan = autoBanCheck.Checked; liveSettings.Save(); };
+            var autoRunesCheck = MakeSwitch("Auto runes", liveSettings.AutoRunes);
+            autoRunesCheck.CheckedChanged += (s, e) => { liveSettings.AutoRunes = autoRunesCheck.Checked; liveSettings.Save(); };
+
+            var pickCard = new StackCard("Pick and ban");
+            pickCard.Stack(TextBlock.Plain("Champions to pick, best first"), 0);
+            pickCard.Stack(new StretchRow(pickBox, addPickButton), 3);
+            pickCard.StackFill(pickList, 8, RowsHeight(3));
+            pickCard.Stack(new StretchRow(upPickButton, downPickButton, removePickButton) { StretchButtons = true }, 8);
+            pickCard.Stack(TextBlock.Plain("Champion to ban"), 10);
+            pickCard.Stack(new StretchRow(banIcon, banBox), 3);
+            pickCard.Stack(autoPickCheck, 12);
+            pickCard.Stack(TextBlock.UnderSwitch("Shows your pick early and locks it in on your turn."), 0);
+            pickCard.Stack(autoBanCheck, 6);
+            pickCard.Stack(autoRunesCheck, 6);
+            pickCard.Stack(TextBlock.UnderSwitch("The u.gg page for your champion and assigned role."), 0);
+
+            // ----- Auto dodge -----
+
+            // Dodge list: champions that trigger an auto-dodge when locked.
+            var dodgeBox = MakeChampionBox();
+            var addDodgeButton = MakeSmallButton("Add");
+            var dodgeList = new ChampionList
+            {
+                AccessibleName = "Champions to dodge",
+                EmptyText = "No champions yet. Add the ones you never want to play with or against."
+            };
+            dodgeList.SetItems(liveSettings.DodgeChampionIds);
+            dodgeList.Changed += () => { liveSettings.DodgeChampionIds = dodgeList.Ids; liveSettings.Save(); };
+            addDodgeButton.Click += (s, e) => AddFromBox(dodgeBox, dodgeList);
+            AddOnEnter(dodgeBox, dodgeList);
+
+            var removeDodgeButton = MakeSmallButton("Remove");
+            removeDodgeButton.Click += (s, e) => dodgeList.RemoveSelected();
+            EnableWithSelection(dodgeList, removeDodgeButton);
+
+            var autoDodgeCheck = MakeSwitch("Auto dodge", liveSettings.AutoDodge);
+            autoDodgeCheck.CheckedChanged += (s, e) =>
+            {
+                if (suppressAutoDodgeEvent) return;
+                liveSettings.AutoDodge = autoDodgeCheck.Checked;
+                liveSettings.Save();
+            };
+            autoDodgeCheckBox = autoDodgeCheck;
+            var dodgeOnceCheck = MakeSwitch("Dodge only once", liveSettings.DodgeOnce);
+            dodgeOnceCheck.CheckedChanged += (s, e) => { liveSettings.DodgeOnce = dodgeOnceCheck.Checked; liveSettings.Save(); };
+
+            var dodgeCard = new StackCard("Auto dodge");
+            dodgeCard.Stack(TextBlock.Plain("Champions to dodge"), 0);
+            dodgeCard.Stack(new StretchRow(dodgeBox, addDodgeButton), 3);
+            dodgeCard.StackFill(dodgeList, 8, RowsHeight(3));
+            dodgeCard.Stack(new StretchRow(removeDodgeButton) { StretchButtons = true }, 8);
+            dodgeCard.Stack(autoDodgeCheck, 12);
+            dodgeCard.Stack(TextBlock.UnderSwitch("Leaves when someone else locks one of these, then queues again after the dodge timer."), 0);
+            dodgeCard.Stack(dodgeOnceCheck, 6);
+            dodgeCard.Stack(TextBlock.UnderSwitch("Turns auto dodge off after the first dodge."), 0);
+            dodgeCard.Stack(TextBlock.Boxed("Riot no longer lets apps leave ranked or normal champ select, so a dodge there closes League and starts it again."), 12);
+
+            row.Controls.Add(queueCard);
+            row.Controls.Add(pickCard);
+            row.Controls.Add(dodgeCard);
+            foreach (var box in new[] { queueBox, firstRoleBox, secondRoleBox, pickBox, banBox, dodgeBox }) ScrollPageNotBox(box, row);
 
             FillQueueBox(queueBox, FallbackQueues);
+            row.ResumeLayout(true);
+            panel.Controls.Add(row);
             _ = LoadQueuesAsync(queueBox, token);
-            _ = LoadChampionBoxesAsync(pickBox, pickListBox, banBox, dodgeBox, dodgeListBox, token);
+            _ = LoadChampionBoxesAsync(pickBox, pickList, banBox, dodgeBox, dodgeList, token);
+        }
+
+        /// <summary>Height of a champion list showing this many rows.</summary>
+        private static int RowsHeight(int count) => count * ChampionList.RowHeight + 6;
+
+        private static CheckBox MakeSwitch(string text, bool on)
+        {
+            var toggle = new ToggleSwitch { Text = text, Checked = on };
+            Theme.StyleCheckBox(toggle);
+            return toggle;
+        }
+
+        /// <summary>Puts the champion picked or typed in the box on the list and empties the box for the next one.</summary>
+        private void AddFromBox(ComboBox box, ChampionList list)
+        {
+            if (!box.Enabled) return;
+            var choice = ChampionFromBox(box);
+            if (choice == null)
+            {
+                SetStatus(box.Text.Trim().Length == 0 ? "Pick or type a champion first." : "No champion called \"" + box.Text.Trim() + "\" to add.");
+                return;
+            }
+            list.Add(choice.Id, choice.Name);
+            box.SelectedIndex = -1;
+            box.Text = "";
+        }
+
+        private void AddOnEnter(ComboBox box, ChampionList list)
+        {
+            box.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode != Keys.Enter) return;
+                e.Handled = e.SuppressKeyPress = true;
+                box.DroppedDown = false;
+                AddFromBox(box, list);
+            };
+        }
+
+        /// <summary>Greys the buttons out while nothing is selected in the list.</summary>
+        private static void EnableWithSelection(ChampionList list, params Button[] buttons)
+        {
+            void Update()
+            {
+                // Greying out the focused button would hand the focus to whatever comes next.
+                if (!list.HasSelection && buttons.Any(b => b.Focused)) list.Focus();
+                foreach (var button in buttons) button.Enabled = list.HasSelection;
+            }
+            list.SelectionChanged += Update;
+            Update();
+        }
+
+        /// <summary>
+        /// The wheel changes a box only while it has the focus and the page has
+        /// nothing to scroll - otherwise passing over it would switch the queue.
+        /// </summary>
+        private static void ScrollPageNotBox(ComboBox box, CardRow page)
+        {
+            box.MouseWheel += (s, e) =>
+            {
+                bool scrolls = page.VerticalScroll.Visible;
+                if (box.DroppedDown || (box.Focused && !scrolls)) return;
+                if (e is HandledMouseEventArgs handled) handled.Handled = true;
+                if (scrolls) page.AutoScrollPosition = new Point(0, -page.AutoScrollPosition.Y - e.Delta);
+            };
+        }
+
+        // ---------- Layout parts ----------
+
+        /// <summary>A control whose height follows from the width it gets.</summary>
+        private interface IWrapping
+        {
+            int HeightFor(int width);
+        }
+
+        /// <summary>
+        /// The three columns. Full height while they fit side by side; as high
+        /// as the tallest card needs when the window is too small for that, so
+        /// only the page scrolls and never a card inside it.
+        /// </summary>
+        private sealed class RagequeueColumns : CardRow
+        {
+            protected override void OnLayout(LayoutEventArgs e)
+            {
+                // The scroll bar takes its width away while the cards are being
+                // placed; place them again or they would reach under it.
+                for (int pass = 0; pass < 3; pass++)
+                    if (Place(e) == ClientSize.Width - Padding.Horizontal) return;
+            }
+
+            private int Place(LayoutEventArgs e)
+            {
+                const int gap = Theme.Space3;
+                int width = ClientSize.Width - Padding.Horizontal;
+                int columns = Math.Max(1, Math.Min(Controls.Count, (width + gap) / (MinColumnWidth + gap)));
+                int each = (width - gap * (columns - 1)) / columns, needed = 0;
+                foreach (Control control in Controls)
+                    if (control is StackCard card) needed = Math.Max(needed, card.HeightFor(each));
+                bool fits = columns == Controls.Count && needed <= ClientSize.Height - Padding.Vertical;
+                RowHeight = fits ? 0 : needed;
+                base.OnLayout(e);
+                return width;
+            }
+        }
+
+        /// <summary>
+        /// A card whose children take its full width. One of them can take the
+        /// height that is left over.
+        /// </summary>
+        private sealed class StackCard : Card, IWrapping
+        {
+            private Control fill;
+            private int fillMinimum;
+
+            public StackCard(string title) : base(title)
+            {
+                Body.AutoScroll = false;   // the page is always high enough, see RagequeueColumns
+                Body.ClientSizeChanged += (s, e) => Arrange();
+            }
+
+            public void Stack(Control child, int above)
+            {
+                child.Margin = new Padding(0, above, 0, 0);
+                Body.Controls.Add(child);
+            }
+
+            public void StackFill(Control child, int above, int minimum)
+            {
+                fill = child;
+                fillMinimum = minimum;
+                Stack(child, above);
+            }
+
+            public int HeightFor(int width)
+            {
+                return Padding.Vertical + ContentHeight(InnerWidth(width - Padding.Horizontal)) + 1;
+            }
+
+            // The card's right padding leaves room for a scroll bar; make both sides look the same.
+            private int InnerWidth(int bodyWidth) => Math.Max(80, bodyWidth - (Padding.Left - Padding.Right));
+
+            private static int HeightOf(Control child, int width) => child is IWrapping wrapping ? wrapping.HeightFor(width) : child.Height;
+
+            private int ContentHeight(int width)
+            {
+                int height = 0;
+                foreach (Control child in Body.Controls)
+                    height += child.Margin.Vertical + (child == fill ? fillMinimum : HeightOf(child, width));
+                return height;
+            }
+
+            private void Arrange()
+            {
+                if (Body.ClientSize.Width <= 0 || Body.ClientSize.Height <= 0) return;
+                int width = InnerWidth(Body.ClientSize.Width);
+                int left = Math.Max(0, Body.ClientSize.Height - ContentHeight(width) - 1);
+                Body.SuspendLayout();
+                foreach (Control child in Body.Controls)
+                    child.Size = new Size(width, child == fill ? fillMinimum + left : HeightOf(child, width));
+                Body.ResumeLayout(true);
+            }
+        }
+
+        /// <summary>Controls side by side: the boxes share the width, buttons and icons keep theirs.</summary>
+        private sealed class StretchRow : Panel
+        {
+            /// <summary>For a row of buttons only: always thirds, so rows of one and of three line up.</summary>
+            public bool StretchButtons;
+
+            public StretchRow(params Control[] children)
+            {
+                BackColor = Theme.Surface;
+                Height = 27;
+                SuspendLayout();   // a layout with only some of the children would stretch the wrong one
+                foreach (var child in children)
+                {
+                    child.Margin = Padding.Empty;
+                    Controls.Add(child);
+                }
+                ResumeLayout(false);
+            }
+
+            protected override void OnLayout(LayoutEventArgs e)
+            {
+                const int gap = Theme.Space2;
+                int fixedWidth = gap * (Controls.Count - 1), boxes = 0;
+                foreach (Control child in Controls)
+                    if (child is ComboBox) boxes++; else fixedWidth += child.Width;
+                int third = (Width - gap * 2) / 3, box = boxes > 0 ? (Width - fixedWidth) / boxes : 0;
+
+                int x = 0;
+                foreach (Control child in Controls)
+                {
+                    int width = StretchButtons ? third : child is ComboBox ? box : child.Width;
+                    if (child == Controls[Controls.Count - 1] && (Controls.Count > 1 || !StretchButtons)) width = Width - x;
+                    child.SetBounds(x, 0, width, child is ComboBox ? child.Height : Height);
+                    x += width + gap;
+                    // Windows selects the text of an editable box whenever it is resized.
+                    if (child is ComboBox typed && typed.DropDownStyle == ComboBoxStyle.DropDown && typed.IsHandleCreated && !typed.Focused)
+                        typed.SelectionLength = 0;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Wrapping muted text: a heading over a field, the explanation under a
+        /// switch (lined up with the switch's label), or background information
+        /// set apart in a darker block.
+        /// </summary>
+        private sealed class TextBlock : Control, IWrapping
+        {
+            private const TextFormatFlags Flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            private readonly Padding inset;
+            private readonly bool boxed;
+            private int measuredWidth = -1, measuredHeight;
+
+            private TextBlock(string text, Padding inset, bool boxed)
+            {
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                SetStyle(ControlStyles.Selectable, false);
+                AccessibleRole = AccessibleRole.StaticText;
+                this.inset = inset;
+                this.boxed = boxed;
+                Font = Theme.CardFont;
+                Text = text;
+            }
+
+            public static TextBlock Plain(string text) => new TextBlock(text, new Padding(0, 0, 0, 2), false);
+            public static TextBlock UnderSwitch(string text) => new TextBlock(text, new Padding(43, 0, 0, 2), false);
+            public static TextBlock Boxed(string text) => new TextBlock(text, new Padding(10, 8, 10, 9), true);
+
+            protected override void OnTextChanged(EventArgs e)
+            {
+                base.OnTextChanged(e);
+                measuredWidth = -1;
+                Invalidate();
+            }
+
+            public int HeightFor(int width)
+            {
+                if (width != measuredWidth)
+                {
+                    measuredWidth = width;
+                    measuredHeight = inset.Vertical + TextRenderer.MeasureText(Text, Font,
+                        new Size(Math.Max(40, width - inset.Horizontal), int.MaxValue), Flags).Height;
+                }
+                return measuredHeight;
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                e.Graphics.Clear(Theme.Surface);
+                if (boxed) Draw.RoundedBox(e.Graphics, ClientRectangle, Theme.Radius, Theme.SurfaceAlt, Color.Empty);
+                TextRenderer.DrawText(e.Graphics, Text, Font,
+                    new Rectangle(inset.Left, inset.Top, Width - inset.Horizontal, Height - inset.Vertical + 1), Theme.TextMuted, Flags);
+            }
         }
 
         private static Button MakeSmallButton(string text)
         {
-            var button = new PoroButton { Text = text, Size = new Size(70, 27), Margin = new Padding(0, 0, 8, 0) };
+            var button = new PoroButton { Text = text, Size = new Size(70, 27) };
             Theme.StyleButton(button);
             button.TextAlign = ContentAlignment.MiddleCenter;
             button.Padding = Padding.Empty;
@@ -956,9 +1128,8 @@ namespace PoroTool
         {
             var box = new PoroComboBox
             {
-                Width = 220,
                 DropDownStyle = ComboBoxStyle.DropDown,
-                Margin = new Padding(0, 0, 0, 8)
+                DropDownHeight = 262   // 13 rows; Windows would show 30, taller than the window
             };
             Theme.StyleComboBox(box);
             box.Items.Add(new ChampChoice("(loading...)", 0));
@@ -994,17 +1165,70 @@ namespace PoroTool
                 }
                 if (match < 0) return;
 
-                if (!box.DroppedDown)
-                {
-                    box.DroppedDown = true;
-                    Cursor.Current = Cursors.Default;   // opening the list hides the mouse pointer
-                }
-                box.SelectedIndex = match;
-                // Re-selecting the same item leaves the typed text as it is.
-                string name = ((ChampChoice)box.Items[match]).Name;
-                if (box.Text != name) box.Text = name;
-                box.Select(typed.Length, Math.Max(0, name.Length - typed.Length));
+                void Complete() => CompleteChampion(box, match, typed.Length);
+
+                Complete();
+                if (box.DroppedDown) return;
+                // Windows takes ~200 ms to roll the list out: show the letter first.
+                box.Update();
+                box.DroppedDown = true;
+                Cursor.Current = Cursors.Default;   // opening the list hides the mouse pointer
+                Complete();                         // opening it also selects the whole text
             };
+        }
+
+        /// <summary>
+        /// Puts the item's name in the box, the part after the typed letters
+        /// selected, and highlights it in the list. The open list stands still
+        /// meanwhile: Windows would glide to the item and hold up the next
+        /// letter for ~300 ms.
+        /// </summary>
+        private static void CompleteChampion(ComboBox box, int index, int typedLength)
+        {
+            const int setRedraw = 0x000B, listSetSelection = 0x0186;
+            const uint invalidateWithFrame = 0x0401;
+            var info = new ListNativeMethods.ComboBoxInfo { Size = Marshal.SizeOf(typeof(ListNativeMethods.ComboBoxInfo)) };
+            bool open = box.DroppedDown && ListNativeMethods.GetComboBoxInfo(box.Handle, ref info);
+            if (open) ListNativeMethods.SendMessage(info.List, setRedraw, IntPtr.Zero, IntPtr.Zero);
+
+            box.SelectedIndex = index;
+            // Re-selecting the same item leaves the typed text as it is.
+            string name = ((ChampChoice)box.Items[index]).Name;
+            if (box.Text != name) box.Text = name;
+            box.Select(typedLength, Math.Max(0, name.Length - typedLength));
+
+            if (!open) return;
+            ListNativeMethods.SendMessage(info.List, setRedraw, (IntPtr)1, IntPtr.Zero);
+            ListNativeMethods.RedrawWindow(info.List, IntPtr.Zero, IntPtr.Zero, invalidateWithFrame);
+            // Windows drops the selection once it is done with the typed letter;
+            // put it back, so it shows and the arrow keys go on from there.
+            box.BeginInvoke((Action)(() =>
+            {
+                if (box.DroppedDown && box.Text == name) ListNativeMethods.SendMessage(info.List, listSetSelection, (IntPtr)index, IntPtr.Zero);
+            }));
+        }
+
+        private static class ListNativeMethods
+        {
+            [StructLayout(LayoutKind.Sequential)]
+            public struct ComboBoxInfo
+            {
+                public int Size;
+                public Rectangle Item, Button;   // never read
+                public int ButtonState;
+                public IntPtr Combo, Edit, List;
+            }
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            public static extern bool GetComboBoxInfo(IntPtr combo, ref ComboBoxInfo info);
+
+            [DllImport("user32.dll")]
+            public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            public static extern bool RedrawWindow(IntPtr window, IntPtr area, IntPtr region, uint flags);
         }
 
         /// <summary>Replaces a champion box's items in one go.</summary>
@@ -1020,6 +1244,28 @@ namespace PoroTool
             {
                 box.EndUpdate();
             }
+        }
+
+        /// <summary>
+        /// Readies a champion box: it shows the current champion right away and
+        /// gets the full list the first time it is entered. Filling a box takes
+        /// Windows ~20 ms, and three of them would stutter the opening tab.
+        /// </summary>
+        private static void SetChampionItemsOnEnter(ComboBox box, ChampChoice current, List<ChampChoice> items)
+        {
+            SetChampionItems(box, current == null ? new ChampChoice[0] : new[] { current });
+            box.SelectedIndex = current == null ? -1 : 0;
+            if (current == null) box.Text = "";
+            box.Enabled = true;
+
+            void Fill(object sender, EventArgs e)
+            {
+                box.Enter -= Fill;
+                int index = items.IndexOf(current);
+                SetChampionItems(box, items);
+                box.SelectedIndex = index;
+            }
+            box.Enter += Fill;
         }
 
         private static void SelectChoice(ComboBox box, string value)
@@ -1078,7 +1324,7 @@ namespace PoroTool
             }
         }
 
-        private async Task LoadChampionBoxesAsync(ComboBox pickBox, ListBox pickListBox, ComboBox banBox, ComboBox dodgeBox, ListBox dodgeListBox, CancellationToken token)
+        private async Task LoadChampionBoxesAsync(ComboBox pickBox, ChampionList pickList, ComboBox banBox, ComboBox dodgeBox, ChampionList dodgeList, CancellationToken token)
         {
             try
             {
@@ -1114,46 +1360,41 @@ namespace PoroTool
                 if (token.IsCancellationRequested || pickBox.IsDisposed || banBox.IsDisposed || dodgeBox.IsDisposed) return;
 
                 var pickable = champions.Where(c => owned == null || owned.Contains(c.Key)).ToList();
-                SetChampionItems(pickBox, pickable.Select(c => new ChampChoice(c.Name, c.Key)));
-                pickBox.SelectedIndex = -1;
-                pickBox.Text = "";
-                pickBox.Enabled = true;
+                SetChampionItemsOnEnter(pickBox, null, pickable.Select(c => new ChampChoice(c.Name, c.Key)).ToList());
+                SetChampionItemsOnEnter(dodgeBox, null, champions.Select(c => new ChampChoice(c.Name, c.Key)).ToList());
 
-                pickListBox.Items.Clear();
-                pickListBox.Items.AddRange(liveSettings.PickChampionIds
-                    .Select(id => (object)new ChampChoice(champions.FirstOrDefault(c => c.Key == id)?.Name ?? "champion " + id, id)).ToArray());
+                string NameOf(long id) => champions.FirstOrDefault(c => c.Key == id)?.Name ?? "Champion " + id;
+                pickList.SetNames(NameOf);
+                dodgeList.SetNames(NameOf);
                 FillChampionBox(banBox, champions, () => liveSettings.BanChampionId, id => liveSettings.BanChampionId = id);
-
-                SetChampionItems(dodgeBox, champions.Select(c => new ChampChoice(c.Name, c.Key)));
-                dodgeBox.SelectedIndex = -1;
-                dodgeBox.Text = "";
-                dodgeBox.Enabled = true;
-
-                dodgeListBox.Items.Clear();
-                dodgeListBox.Items.AddRange(liveSettings.DodgeChampionIds
-                    .Select(id => (object)new ChampChoice(champions.FirstOrDefault(c => c.Key == id)?.Name ?? "champion " + id, id)).ToArray());
             }
             catch (Exception ex)
             {
-                SetStatus("Loading the champion list failed: " + ex.Message, StatusKind.Error);
+                if (token.IsCancellationRequested || pickList.IsDisposed || dodgeList.IsDisposed) return;
+                pickList.SetNames(id => "Champion " + id);
+                dodgeList.SetNames(id => "Champion " + id);
+                foreach (var box in new[] { pickBox, banBox, dodgeBox }.Where(b => !b.Enabled))
+                {
+                    SetChampionItems(box, new[] { new ChampChoice("(could not load)", 0) });
+                    box.SelectedIndex = 0;
+                }
+                SetStatus("Loading the champion list failed: " + ex.Message + " Open this tab again to retry.", StatusKind.Error);
             }
         }
 
         private void FillChampionBox(ComboBox box, List<DataDragon.ChampionEntry> champions, Func<long> get, Action<long> set)
         {
-            SetChampionItems(box, new[] { new ChampChoice("(none)", 0) }
-                .Concat(champions.Select(c => new ChampChoice(c.Name, c.Key))));
-
-            int saved = 0;
-            for (int i = 0; i < box.Items.Count; i++)
-                if (((ChampChoice)box.Items[i]).Id == get()) { saved = i; break; }
-            box.SelectedIndex = saved;
-            box.Enabled = true;
+            var items = new List<ChampChoice> { new ChampChoice("(none)", 0) };
+            items.AddRange(champions.Select(c => new ChampChoice(c.Name, c.Key)));
+            SetChampionItemsOnEnter(box, items.FirstOrDefault(c => c.Id == get()) ?? items[0], items);
 
             box.SelectedIndexChanged += (s, e) =>
             {
                 if (box.SelectedItem is ChampChoice c) { set(c.Id); liveSettings.Save(); }
             };
+            // Everything selected on entering, so typing replaces the old name.
+            // Posted: a click would otherwise put the caret in afterwards.
+            box.Enter += (s, e) => box.BeginInvoke((Action)(() => { if (box.Focused) box.SelectAll(); }));
             // Typing filters via autocomplete; on leave, snap the text back to
             // a real champion (or the saved one) so no garbage sticks around.
             box.Leave += (s, e) =>
