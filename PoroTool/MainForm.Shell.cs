@@ -77,7 +77,7 @@ namespace PoroTool
             featurePanel.SuspendLayout();
             DisposeFeatureControls();
             ImageCache.ClearSplashCache();
-            waitingForLeague = tab.NeedsLeague && !league.IsConnected;
+            waitingForLeague = tab.NeedsLeague && !roster.KnowsSelf;
             if (waitingForLeague) BuildWaitingView(featurePanel, tab.Title);
             else tab.Build(featurePanel);
             featurePanel.ResumeLayout(true);
@@ -85,12 +85,12 @@ namespace PoroTool
             if (switching && (waitingForLeague || !tab.OwnEntrance)) ViewReveal.Play(featurePanel);
         }
 
-        /// <summary>Opens the tab the user is waiting on once League is there.</summary>
-        private void OnShellConnected()
+        /// <summary>Opens the tab the user is waiting on once an account is logged in; before that the client has no answers.</summary>
+        private void OnLoggedIn()
         {
             if (InvokeRequired)
             {
-                try { BeginInvoke((Action)OnShellConnected); } catch { }
+                try { BeginInvoke((Action)OnLoggedIn); } catch { }
                 return;
             }
             if (waitingForLeague) ShowTab(currentTab);

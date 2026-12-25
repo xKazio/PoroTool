@@ -127,6 +127,11 @@ namespace PoroTool
         /// <summary>There is a new Current.</summary>
         public event Action Changed;
 
+        /// <summary>Someone is logged in: the client can answer questions about the account now. Raised on a worker thread.</summary>
+        public event Action LoggedIn;
+
+        public bool KnowsSelf { get { lock (sync) return !string.IsNullOrEmpty(self.Puuid) && league.IsConnected; } }
+
         public LiveRoster(LeagueConnection league, LiveSettings settings)
         {
             this.league = league;
@@ -361,11 +366,12 @@ namespace PoroTool
                             riotIds[self.Puuid] = self;
                         }
                         Publish();
+                        LoggedIn?.Invoke();
                         return;
                     }
                 }
                 catch { }
-                try { await Task.Delay(5000, token).ConfigureAwait(false); } catch (OperationCanceledException) { }
+                try { await Task.Delay(1000, token).ConfigureAwait(false); } catch (OperationCanceledException) { }
             }
         }
 

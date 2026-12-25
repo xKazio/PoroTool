@@ -44,6 +44,7 @@ namespace PoroTool
             liveSettings = LiveSettings.Load();
             roster = new LiveRoster(league, liveSettings);
             roster.Changed += OnRosterChanged;
+            roster.LoggedIn += OnLoggedIn;
             league.OnConnected += roster.Connected;
             league.ChampSelectSessionChanged += roster.SetSession;
             league.OnConnected += OnLiveConnected;
