@@ -6,6 +6,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -215,10 +216,10 @@ namespace PoroTool
 
         private sealed class Picture : IDisposable
         {
-            public Bitmap Bitmap;
+            public CardPicture Image;
             public List<(Rectangle Bounds, string Text)> Tips;
             public List<(string Url, Size Size)> Missing;
-            public void Dispose() => Bitmap.Dispose();
+            public void Dispose() => Image.Dispose();
         }
 
         private readonly Func<ChampionBuild, ExportParts, Task> export;
@@ -234,6 +235,7 @@ namespace PoroTool
         private BuildScene scene;
 
         private Picture shown, leaving;
+        private CardPicture back;                           // what is on screen during a move; the stock buffer is allocated anew for every frame
         private Anim.Handle move;
         private double moveMs;
         private int direction;
@@ -253,8 +255,8 @@ namespace PoroTool
         {
             this.export = export;
             scene = new BuildScene { Phase = start };
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Opaque, true);
-            SetStyle(ControlStyles.Selectable, false);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque, true);
+            SetStyle(ControlStyles.Selectable | ControlStyles.OptimizedDoubleBuffer, false);
             BackColor = Theme.Surface;
             painter = new BuildPainter(this, OnIconsLoaded);
             hoverPause.Tick += (s, e) => { hoverPause.Stop(); Load(asked.ChampionId, asked.Position, 0); };
@@ -344,12 +346,11 @@ namespace PoroTool
             if (!Current(mine)) return;
 
             // Icons that are missing get a moment too, so the build arrives in one piece.
-            Picture picture = null;
             if (next.Phase == BuildPhase.Ready && Width > 0 && Height > 0)
             {
-                picture = MakePicture(next);
-                var missing = picture.Missing;
-                if (missing.Count > 0) { picture.Dispose(); picture = null; }
+                painter.Begin(null);   // only looks the icons up
+                Render(painter, next);
+                var missing = painter.End().Missing;
                 long until = waited.ElapsedMilliseconds + IconWaitMs;
                 while (missing.Any(icon => ImageCache.PeekIcon(icon.Url, icon.Size.Width, icon.Size.Height) == null) && waited.ElapsedMilliseconds < until)
                 {
@@ -360,7 +361,7 @@ namespace PoroTool
             }
 
             target = (championId, next.Position);
-            Present(next, step, picture);
+            Present(next, step);
             if (next.Phase == BuildPhase.Ready) BuildShown?.Invoke(championId, next.Position);
         }
 
@@ -421,14 +422,9 @@ namespace PoroTool
 
         private Picture MakePicture(BuildScene next)
         {
-            // Drawn into a screen buffer first: straight onto a bitmap, GDI
-            // smooths the text against black and leaves dark rims.
-            var picture = new Picture();
-            using (var screen = Graphics.FromHwnd(IntPtr.Zero))
-            using (var context = new BufferedGraphicsContext { MaximumBuffer = new Size(Width + 1, Height + 1) })
-            using (var buffer = context.Allocate(screen, new Rectangle(0, 0, Width, Height)))
+            var picture = new Picture { Image = new CardPicture(Width, Height) };
+            using (var g = picture.Image.Open())
             {
-                var g = buffer.Graphics;
                 g.Clear(Parent?.BackColor ?? Theme.Canvas);
                 painter.Begin(g);
                 Render(painter, next);
@@ -436,12 +432,6 @@ namespace PoroTool
                 if (message.Length > 0)
                     TextRenderer.DrawText(g, message, Theme.RowFont, Rectangle.Inflate(MessageArea, -8, 0), Theme.TextMuted,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-
-                using (var copy = new Bitmap(Width, Height, PixelFormat.Format32bppRgb))
-                {
-                    using (var target = Graphics.FromImage(copy)) buffer.Render(target);
-                    picture.Bitmap = copy.Clone(new Rectangle(0, 0, Width, Height), PixelFormat.Format32bppPArgb);   // the format that blits fastest
-                }
             }
             (picture.Tips, picture.Missing) = painter.End();
             return picture;
@@ -459,7 +449,7 @@ namespace PoroTool
             }
         }
 
-        private void Present(BuildScene next, int step, Picture ready = null)
+        private void Present(BuildScene next, int step)
         {
             scene = next;
             UpdateControls();
@@ -467,13 +457,14 @@ namespace PoroTool
                 : "Build for " + GameAssets.ChampionName(next.ChampionId) + " " + BuildPainter.RoleName(next.Position);
             if (Width <= 0 || Height <= 0) return;   // drawn by OnResize
 
-            var picture = ready ?? MakePicture(next);
+            var picture = MakePicture(next);
             if (move != null && move.Running && moveMs < LeaveMs)
             {
                 // The old content is still on its way out: only what comes after it changes.
                 shown.Dispose();
                 shown = picture;
                 direction = step;
+                CopyToBack();
                 return;
             }
 
@@ -485,8 +476,25 @@ namespace PoroTool
             if (leaving == null || !IsHandleCreated || !Visible) { EndMove(); return; }
 
             moveMs = 0;
+            CopyToBack();
+            Invalidate();
             double total = LeaveMs + ArriveMs + StaggerMs * (MovingAreas().Length - 1);
-            move = Anim.Run(this, total, t => { moveMs = t * total; Invalidate(); }, Anim.Linear, done: EndMove);
+            move = Anim.Run(this, total, t =>
+            {
+                moveMs = t * total;
+                foreach (var area in MovingAreas()) Invalidate(area);
+            }, Anim.Linear, done: EndMove);
+        }
+
+        /// <summary>Everything around the moving areas is drawn once per move.</summary>
+        private void CopyToBack()
+        {
+            if (back == null || back.Width != Width || back.Height != Height)
+            {
+                back?.Dispose();
+                back = new CardPicture(Width, Height);
+            }
+            shown.Image.CopyPart(back.Dc, ClientRectangle);
         }
 
         private void EndMove()
@@ -494,7 +502,9 @@ namespace PoroTool
             move?.Cancel();
             move = null;
             leaving?.Dispose();
+            back?.Dispose();
             leaving = null;
+            back = null;
             Invalidate();
         }
 
@@ -504,7 +514,7 @@ namespace PoroTool
             if (IsDisposed || Width <= 0 || Height <= 0) return;
             var old = shown;
             shown = MakePicture(scene);
-            if (old != null && old.Bitmap.Size != shown.Bitmap.Size) EndMove();
+            if (old != null && (old.Image.Width != shown.Image.Width || old.Image.Height != shown.Image.Height)) EndMove();
             old?.Dispose();
             Invalidate();
         }
@@ -532,35 +542,47 @@ namespace PoroTool
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g = e.Graphics;
-            if (shown == null) { g.Clear(BackColor); return; }
-            g.CompositingMode = CompositingMode.SourceCopy;
-            g.DrawImageUnscaled(shown.Bitmap, 0, 0);
-            g.CompositingMode = CompositingMode.SourceOver;
-            if (leaving == null) return;
-
-            // Each part leaves (quickly) and arrives by itself. Pictures are only
-            // copied and dimmed with one fill, so a frame costs the same whatever is on them.
-            var areas = MovingAreas();
-            using (var back = new SolidBrush(BackColor))
-            {
-                for (int i = 0; i < areas.Length; i++)
-                {
-                    double ms = moveMs - i * StaggerMs;
-                    bool arriving = ms >= LeaveMs;
-                    double part = arriving ? Anim.EaseOut(Math.Min(1, (ms - LeaveMs) / ArriveMs)) : Anim.EaseIn(Math.Max(0, ms / LeaveMs));
-                    double hidden = arriving ? 1 - part : part;
-                    if (arriving && hidden <= 0) continue;
-
-                    int distance = (int)Math.Round(hidden * (arriving ? 18 : -10));
-                    g.SetClip(areas[i]);
-                    g.FillRectangle(back, areas[i]);
-                    g.DrawImageUnscaled((arriving ? shown : leaving).Bitmap, direction * distance, direction == 0 && arriving ? distance / 2 : 0);
-                    using (var veil = new SolidBrush(Color.FromArgb((int)(hidden * 255), BackColor))) g.FillRectangle(veil, areas[i]);
-                }
-            }
-            g.ResetClip();
+            if (shown == null) { e.Graphics.Clear(BackColor); return; }
+            if (back != null) PaintMove();
+            IntPtr target = e.Graphics.GetHdc();
+            try { (back ?? shown.Image).CopyPart(target, Rectangle.Intersect(e.ClipRectangle, ClientRectangle)); }
+            finally { e.Graphics.ReleaseHdc(target); }
         }
+
+        /// <summary>
+        /// Each part leaves (quickly) and arrives by itself. Pictures are only
+        /// blended over the background, so a frame costs the same whatever is on them.
+        /// </summary>
+        private void PaintMove()
+        {
+            var areas = MovingAreas();
+            using (var g = back.Open())
+            using (var fill = new SolidBrush(BackColor))
+            {
+                foreach (var area in areas) g.FillRectangle(fill, area);
+            }
+            for (int i = 0; i < areas.Length; i++)
+            {
+                double ms = moveMs - i * StaggerMs;
+                bool arriving = ms >= LeaveMs;
+                double part = arriving ? Anim.EaseOut(Math.Min(1, (ms - LeaveMs) / ArriveMs)) : Anim.EaseIn(Math.Max(0, ms / LeaveMs));
+                double hidden = arriving ? 1 - part : part;
+
+                int distance = (int)Math.Round(hidden * (arriving ? 18 : -10));
+                var offset = new Point(direction * distance, direction == 0 && arriving ? distance / 2 : 0);
+                var picture = (arriving ? shown : leaving).Image;
+                var visible = areas[i];
+                visible.Intersect(new Rectangle(offset, new Size(picture.Width, picture.Height)));
+                if (visible.Width <= 0 || visible.Height <= 0) continue;
+                AlphaBlend(back.Dc, visible.X, visible.Y, visible.Width, visible.Height, picture.Dc, visible.X - offset.X, visible.Y - offset.Y,
+                           visible.Width, visible.Height, (int)((1 - hidden) * 255) << 16);
+            }
+        }
+
+        /// <param name="blend">A BLENDFUNCTION: opacity in the third byte, the rest 0.</param>
+        [DllImport("msimg32.dll")]
+        private static extern bool AlphaBlend(IntPtr target, int x, int y, int width, int height,
+                                              IntPtr source, int sourceX, int sourceY, int sourceWidth, int sourceHeight, int blend);
 
         // ---------- Buttons and tooltips ----------
 
@@ -758,6 +780,7 @@ namespace PoroTool
             images = new LazyImages(owner, loaded);
         }
 
+        /// <param name="graphics">Null draws nothing and only finds out which icons are missing.</param>
         public void Begin(Graphics graphics)
         {
             g = graphics;
@@ -765,7 +788,7 @@ namespace PoroTool
             missing = new List<(string, Size)>();
         }
 
-        public (List<(Rectangle, string)> Tips, List<(string, Size)> Missing) End()
+        public (List<(Rectangle, string)> Tips, List<(string Url, Size Size)> Missing) End()
         {
             g = null;
             return (tips, missing);
@@ -816,17 +839,23 @@ namespace PoroTool
 
         // ---------- Basics ----------
 
-        public void Card(Rectangle bounds) => Draw.RoundedBox(g, bounds, Theme.Radius + 2, Theme.Surface, Color.Empty);
+        private void Box(Rectangle bounds, int radius, Color fill, Color border)
+        {
+            if (g != null) Draw.RoundedBox(g, bounds, radius, fill, border);
+        }
+
+        public void Card(Rectangle bounds) => Box(bounds, Theme.Radius + 2, Theme.Surface, Color.Empty);
 
         public void Text(string text, Font font, Rectangle bounds, Color color, TextFormatFlags align = TextFormatFlags.Left | TextFormatFlags.VerticalCenter)
         {
-            Draw.Text(g, text, font, bounds, color, align);
+            if (g != null) Draw.Text(g, text, font, bounds, color, align);
         }
 
         public void Caption(string text, int x, int y, int width) => Text(text, Theme.CardFont, new Rectangle(x, y, width, 14), Theme.TextMuted);
 
         public void Line(int x1, int y1, int x2, int y2)
         {
+            if (g == null) return;
             using (var pen = new Pen(Theme.Hairline)) g.DrawLine(pen, x1, y1, x2, y2);
         }
 
@@ -836,11 +865,11 @@ namespace PoroTool
         }
 
         /// <summary>Stands in for a line of text while loading.</summary>
-        public void Bar(Rectangle bounds) => Draw.RoundedBox(g, bounds, 3, Theme.SurfaceHover, Color.Empty);
+        public void Bar(Rectangle bounds) => Box(bounds, 3, Theme.SurfaceHover, Color.Empty);
 
         public void Placeholder(Rectangle bounds, IconShape shape)
         {
-            Draw.RoundedBox(g, bounds, shape == IconShape.Rounded ? 4 : bounds.Width / 2, Theme.SurfaceHover, Color.Empty);
+            Box(bounds, shape == IconShape.Rounded ? 4 : bounds.Width / 2, Theme.SurfaceHover, Color.Empty);
         }
 
         public void Icon(string url, Rectangle bounds, string tip, IconShape shape, bool dim = false)
@@ -853,6 +882,7 @@ namespace PoroTool
                 Placeholder(bounds, shape);
                 return;
             }
+            if (g == null) return;
 
             if (shape == IconShape.Free)
             {
@@ -877,7 +907,7 @@ namespace PoroTool
             Icon(GameAssets.ItemIcon(id), bounds, GameAssets.ItemName(id) + more, IconShape.Rounded);
             if (count < 2) return;
             var badge = new Rectangle(bounds.Right - 13, bounds.Bottom - 14, 14, 15);
-            Draw.RoundedBox(g, badge, 3, Theme.Sidebar, Color.Empty);
+            Box(badge, 3, Theme.Sidebar, Color.Empty);
             Text(count.ToString(), Theme.CardStrongFont, badge, Theme.TextPrimary, AlignCenter);
         }
 
@@ -921,7 +951,7 @@ namespace PoroTool
             for (int i = 0; i < priority.Length && i < 3; i++)
             {
                 var box = new Rectangle(x + i * (size + 16), y, size, size);
-                Draw.RoundedBox(g, box, 4, loading ? Theme.SurfaceHover : Theme.SurfacePressed, Color.Empty);
+                Box(box, 4, loading ? Theme.SurfaceHover : Theme.SurfacePressed, Color.Empty);
                 Text(priority.Substring(i, 1), Theme.CardStrongFont, box, Theme.TextPrimary, AlignCenter);
                 if (i < 2 && i < priority.Length - 1) Arrow(box.Right + 8, box.Y + size / 2);
             }
@@ -929,6 +959,7 @@ namespace PoroTool
 
         private void Arrow(int x, int y)
         {
+            if (g == null) return;
             var old = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (var pen = new Pen(Theme.TextMuted, 1.5f)) g.DrawLines(pen, new[] { new PointF(x - 2, y - 3.5f), new PointF(x + 1.5f, y), new PointF(x - 2, y + 3.5f) });
@@ -950,7 +981,7 @@ namespace PoroTool
                     int left = area.X + letter + (int)(level * cell), right = area.X + letter + (int)((level + 1) * cell);
                     var box = new Rectangle(left, y, right - left - 1, rowHeight - 3);
                     bool taken = level < order.Count && order[level].Length > 0 && order[level][0] == abilities[row];
-                    Draw.RoundedBox(g, box, 2, !taken ? Theme.SurfaceAlt : row == 3 ? Theme.Pink : Theme.SurfacePressed, Color.Empty);
+                    Box(box, 2, !taken ? Theme.SurfaceAlt : row == 3 ? Theme.Pink : Theme.SurfacePressed, Color.Empty);
                     // Two digits need the pixel between the boxes as well.
                     if (taken) Text((level + 1).ToString(), Theme.CardFont, Rectangle.Inflate(box, 2, 0), row == 3 ? Theme.OnPink : Theme.TextPrimary, AlignCenter);
                 }
@@ -1030,7 +1061,7 @@ namespace PoroTool
                 {
                     int ring = size >= 30 ? 2 : size > 16 ? 1 : 0;   // small rows would let the rings touch
                     var disc = Rectangle.Inflate(bounds, ring, ring);
-                    Draw.RoundedBox(g, disc, disc.Width / 2, Theme.Sidebar, Theme.Warning);
+                    Box(disc, disc.Width / 2, Theme.Sidebar, Theme.Warning);
                 }
                 Icon(GameAssets.PerkIcon(perks[i]), bounds, GameAssets.PerkName(perks[i]), IconShape.Free, !chosen);
             }

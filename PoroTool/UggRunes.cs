@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Net.Http;
 using System.Threading.Tasks;
 
 namespace PoroTool
@@ -68,21 +67,12 @@ namespace PoroTool
         /// <summary>
         /// Rune page for the champion in the given role (LCU position name).
         /// An unknown role (blind pick, fill) takes the champion's most played
-        /// role. Returns null when u.gg has nothing usable.
+        /// role. Returns null when u.gg has nothing usable; throws when it
+        /// can't be reached, which is worth another try.
         /// </summary>
         public static async Task<RunePage> GetAsync(long championId, string position)
         {
-            // Without the patch list u.gg is out of reach, which callers may
-            // retry; a single champion that won't load counts as no data.
-            await UggBuilds.GetPatchesAsync().ConfigureAwait(false);
-            try
-            {
-                return (await UggBuilds.GetAsync(championId, position).ConfigureAwait(false))?.Runes;
-            }
-            catch (HttpRequestException)
-            {
-                return null;
-            }
+            return (await UggBuilds.GetAsync(championId, position).ConfigureAwait(false))?.Runes;
         }
     }
 }

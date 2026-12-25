@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -98,7 +99,17 @@ namespace PoroTool
         private async Task<bool> ApplyUggRunesAsync(long championId, string position)
         {
             string name = await ChampionNameById(championId);
-            var page = await UggRunes.GetAsync(championId, position);
+            UggRunes.RunePage page;
+            try
+            {
+                page = await UggRunes.GetAsync(championId, position);
+            }
+            catch (HttpRequestException ex)
+            {
+                Log.Write("auto runes: " + ex.Message);
+                SetStatusSafe("Auto runes: u.gg can't be reached.", StatusKind.Error);
+                return false;
+            }
             if (page == null)
             {
                 SetStatusSafe("Auto runes: u.gg has no rune data for " + name + ".", StatusKind.Error);
@@ -121,9 +132,9 @@ namespace PoroTool
         /// Writes a rune page into the client, for the auto import and the
         /// export button. Returns what went wrong, "" when it worked.
         /// </summary>
-        private async Task<string> WriteRunePageAsync(UggRunes.RunePage page, string championName)
+        private async Task<string> WriteRunePageAsync(UggRunes.RunePage page, string championName, CancellationToken token = default)
         {
-            var perkIds = await OrderPerksAsync(page);
+            var perkIds = await OrderPerksAsync(page, token);
             if (perkIds == null) return "could not read the rune trees from the client";
 
             string pageName = RunePagePrefix + ": " + championName + " " + UggRunes.RoleLabel(page.Role);
@@ -140,9 +151,9 @@ namespace PoroTool
             // a read-only one (Riot's preset pages) falls back to the first
             // editable page, and only with none at all is a page created.
             long targetId = 0;
-            if (await league.Get("/lol-perks/v1/currentpage") is JsonObject current && BoolOf(current, "isEditable"))
+            if (await league.Get("/lol-perks/v1/currentpage", token) is JsonObject current && BoolOf(current, "isEditable"))
                 targetId = LongOf(current, "id");
-            if (targetId <= 0 && await league.Get("/lol-perks/v1/pages") is JsonArray pages)
+            if (targetId <= 0 && await league.Get("/lol-perks/v1/pages", token) is JsonArray pages)
                 targetId = pages.OfType<JsonObject>().Where(pg => BoolOf(pg, "isEditable")).Select(pg => LongOf(pg, "id")).FirstOrDefault();
 
             int status;
@@ -150,14 +161,14 @@ namespace PoroTool
             if (targetId > 0)
             {
                 body["id"] = targetId;
-                (status, content) = await league.Request("PUT", "/lol-perks/v1/pages/" + targetId, SimpleJson.SerializeObject(body));
+                (status, content) = await league.Request("PUT", "/lol-perks/v1/pages/" + targetId, SimpleJson.SerializeObject(body), token);
                 // PUT keeps the page but not necessarily the selection.
                 if (status >= 200 && status < 300)
-                    await league.Request("PUT", "/lol-perks/v1/currentpage", targetId.ToString());
+                    await league.Request("PUT", "/lol-perks/v1/currentpage", targetId.ToString(), token);
             }
             else
             {
-                (status, content) = await league.Request("POST", "/lol-perks/v1/pages", SimpleJson.SerializeObject(body));
+                (status, content) = await league.Request("POST", "/lol-perks/v1/pages", SimpleJson.SerializeObject(body), token);
             }
             Log.Write("runes: '" + pageName + "' -> page " + targetId + " " + string.Join(",", perkIds) +
                       " -> HTTP " + status + " " + Log.Snippet(content));
@@ -170,9 +181,9 @@ namespace PoroTool
         /// top to bottom, then secondary - followed by the shards, using the
         /// client's own rune trees. Null when those can't be read.
         /// </summary>
-        private async Task<List<long>> OrderPerksAsync(UggRunes.RunePage page)
+        private async Task<List<long>> OrderPerksAsync(UggRunes.RunePage page, CancellationToken token)
         {
-            if (!(await league.Get("/lol-perks/v1/styles") is JsonArray styles)) return null;
+            if (!(await league.Get("/lol-perks/v1/styles", token) is JsonArray styles)) return null;
 
             var slotOf = new Dictionary<long, (long Style, int Slot)>();
             foreach (var styleValue in styles)

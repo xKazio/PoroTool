@@ -293,15 +293,16 @@ namespace PoroTool
 
         /// <summary>
         /// GET request against the LCU. Returns the parsed JSON response
-        /// (JsonObject/JsonArray), or null on a 404.
+        /// (JsonObject/JsonArray), or null on a 404. Throws an
+        /// OperationCanceledException when the token (or the 100 s limit) ends it.
         /// </summary>
-        public async Task<dynamic> Get(string url)
+        public async Task<dynamic> Get(string url, CancellationToken token = default)
         {
             if (!IsConnected) throw new InvalidOperationException("Not connected to the League client.");
 
             // ConfigureAwait(false): big responses (loot, inventories) are
             // parsed off the UI thread instead of freezing the window.
-            var response = await http.GetAsync("https://127.0.0.1:" + port + url).ConfigureAwait(false);
+            var response = await http.GetAsync("https://127.0.0.1:" + port + url, token).ConfigureAwait(false);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
 
             return SimpleJson.DeserializeObject(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
@@ -327,7 +328,7 @@ namespace PoroTool
         /// Request against the LCU with any HTTP method and an optional JSON
         /// body. Returns the status code and the raw response content.
         /// </summary>
-        public async Task<(int Status, string Content)> Request(string method, string url, string body)
+        public async Task<(int Status, string Content)> Request(string method, string url, string body, CancellationToken token = default)
         {
             if (!IsConnected) throw new InvalidOperationException("Not connected to the League client.");
 
@@ -336,7 +337,7 @@ namespace PoroTool
             if (!string.IsNullOrWhiteSpace(body))
                 request.Content = new StringContent(body, Encoding.UTF8, "application/json");
 
-            var response = await http.SendAsync(request).ConfigureAwait(false);
+            var response = await http.SendAsync(request, token).ConfigureAwait(false);
             return ((int)response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
         }
     }

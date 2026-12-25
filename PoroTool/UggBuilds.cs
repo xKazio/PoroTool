@@ -26,6 +26,8 @@ namespace PoroTool
         private const string AllRanks = "8";
         private const long MinMatches = 100;
         private const int MaxPatchesBack = 3;
+        /// <summary>Emerald+ games in the main role from which a patch file counts as filled up.</summary>
+        private const long EnoughGames = 500;
         /// <summary>A role counts as played from this share of the champion's games.</summary>
         private const double RealRoleShare = 0.03;
         private const int WorstMatchups = 5;
@@ -53,7 +55,7 @@ namespace PoroTool
         /// </summary>
         public static async Task<ChampionBuild> GetAsync(long championId, string position)
         {
-            var roles = await builds.GetAsync(championId, () => DownloadAsync(OverviewUrl, championId, ReduceOverview)).ConfigureAwait(false);
+            var roles = await builds.GetAsync(championId, () => DownloadAsync(OverviewUrl, championId, ReduceOverview, b => b.Position)).ConfigureAwait(false);
             string wanted = UggRunes.PositionOf(UggRunes.UggRoleOf(position));
             return wanted == null ? roles?.FirstOrDefault() : roles?.FirstOrDefault(b => b.Position == wanted);
         }
@@ -61,7 +63,7 @@ namespace PoroTool
         /// <summary>Win rate, pick rate and worst matchups; same rules as GetAsync.</summary>
         public static async Task<ChampionMeta> GetMetaAsync(long championId, string position)
         {
-            var roles = await metas.GetAsync(championId, () => DownloadAsync(RankingsUrl, championId, ReduceRankings)).ConfigureAwait(false);
+            var roles = await metas.GetAsync(championId, () => DownloadAsync(RankingsUrl, championId, ReduceRankings, m => m.Position)).ConfigureAwait(false);
             string wanted = UggRunes.PositionOf(UggRunes.UggRoleOf(position));
             return wanted == null ? roles?.FirstOrDefault() : roles?.FirstOrDefault(m => m.Position == wanted);
         }
@@ -96,10 +98,14 @@ namespace PoroTool
             }
         }
 
-        private static async Task<List<T>> DownloadAsync<T>(string urlFormat, long championId, Func<byte[], long, string, List<T>> reduce)
+        /// <param name="reduce">Gives one entry per role, most played first, and that role's Emerald+ games.</param>
+        private static async Task<List<T>> DownloadAsync<T>(string urlFormat, long championId,
+            Func<byte[], long, string, (List<T> Roles, long Games)> reduce, Func<T, string> positionOf)
         {
             // Newest patch first; right after a patch day the newest file can be
-            // missing or nearly empty, so step back until one has data.
+            // missing or nearly empty, so step back until one has data. A thin
+            // one is compared with the next: rare champions never have more.
+            (List<T> Roles, long Games) thin = default;
             HttpStatusCode? failure = null;
             foreach (string patch in await GetPatchesAsync().ConfigureAwait(false))
             {
@@ -114,10 +120,21 @@ namespace PoroTool
                     }
 
                     var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                    var roles = reduce(bytes, championId, patch.Replace('_', '.'));
-                    if (roles != null) return roles;
+                    var found = reduce(bytes, championId, patch.Replace('_', '.'));
+                    if (found.Roles == null) continue;
+                    if (thin.Roles == null)
+                    {
+                        if (found.Games >= EnoughGames) return found.Roles;
+                        thin = found;
+                        continue;
+                    }
+                    if (found.Games > thin.Games) return found.Roles;
+                    // Roles nobody has played yet on the new patch come from the old one.
+                    var known = new HashSet<string>(thin.Roles.Select(positionOf));
+                    return thin.Roles.Concat(found.Roles.Where(role => !known.Contains(positionOf(role)))).ToList();
                 }
             }
+            if (thin.Roles != null) return thin.Roles;
             if (failure != null) throw new HttpRequestException("u.gg answered HTTP " + (int)failure + ".");
             return null;
         }
@@ -125,7 +142,7 @@ namespace PoroTool
         // ---- overview: runes, spells, items, skills -----------------------------------
 
         /// <summary>One build per role, most played role first; null without any Emerald+ data.</summary>
-        private static List<ChampionBuild> ReduceOverview(byte[] json, long championId, string patch)
+        private static (List<ChampionBuild> Roles, long Games) ReduceOverview(byte[] json, long championId, string patch)
         {
             var emerald = RankOf(json, EmeraldPlus);
             var all = RankOf(json, AllRanks);
@@ -135,7 +152,7 @@ namespace PoroTool
                 foreach (string role in emerald.Keys)
                     if (UggRunes.PositionOf(role) != null && BuildOf(emerald, role) is ChampionBuild build && build.Games > 0)
                         gamesOf[role] = build.Games;
-            if (gamesOf.Count == 0) return null;
+            if (gamesOf.Count == 0) return default;
 
             var byGames = gamesOf.OrderByDescending(r => r.Value).Select(r => r.Key).ToList();
             double total = gamesOf.Values.Sum();
@@ -162,7 +179,7 @@ namespace PoroTool
                 }
                 result.Add(build);
             }
-            return result;
+            return (result, gamesOf[byGames[0]]);
         }
 
         /// <summary>
@@ -235,16 +252,16 @@ namespace PoroTool
         /// [2] rank in the role of [3], [11] matches of everyone at that rank,
         /// [12] matchups as [opponent, the opponent's wins, matches].
         /// </summary>
-        private static List<ChampionMeta> ReduceRankings(byte[] json, long championId, string patch)
+        private static (List<ChampionMeta> Roles, long Games) ReduceRankings(byte[] json, long championId, string patch)
         {
             var emerald = RankOf(json, EmeraldPlus);
             var all = RankOf(json, AllRanks);
-            if (emerald == null) return null;
+            if (emerald == null) return default;
 
             var byGames = emerald.Keys
                 .Select(role => (Role: role, Games: NumberAt(At(emerald[role]), 1)))
                 .Where(r => r.Games > 0 && UggRunes.PositionOf(r.Role) != null)
-                .OrderByDescending(r => r.Games);
+                .OrderByDescending(r => r.Games).ToList();
 
             var result = new List<ChampionMeta>();
             foreach (var (role, games) in byGames)
@@ -276,7 +293,7 @@ namespace PoroTool
                 meta.WorstAgainst = meta.WorstAgainst.OrderBy(m => m.WinRate).Take(WorstMatchups).ToList();
                 result.Add(meta);
             }
-            return result.Count > 0 ? result : null;
+            return result.Count > 0 ? (result, byGames[0].Games) : default;
         }
 
         // ---- reading the json -------------------------------------------------------

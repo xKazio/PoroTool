@@ -114,9 +114,12 @@ namespace PoroTool
             {
                 try
                 {
-                    string version = await DataDragon.GetVersionAsync().ConfigureAwait(false);
                     var known = current;
-                    if (version != known.Version || DateTime.UtcNow - known.LoadedUtc > MaxAge)
+                    bool old = DateTime.UtcNow - known.LoadedUtc > MaxAge;
+                    // Data Dragon remembers its version too: the app can run for weeks in the tray.
+                    if (old) await DataDragon.RefreshAsync().ConfigureAwait(false);
+                    string version = await DataDragon.GetVersionAsync().ConfigureAwait(false);
+                    if (old || version != known.Version)
                         current = await DownloadAsync().ConfigureAwait(false);
                 }
                 catch (Exception ex)

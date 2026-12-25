@@ -107,13 +107,11 @@ namespace PoroTool
                 long cost = plan.Sum(c => c.Price);
                 var skipped = missing.Count - plan.Count;
                 string names = string.Join(", ", plan.Take(25).Select(c => c.Name)) + (plan.Count > 25 ? ", ..." : "");
-                var answer = MessageBox.Show(this,
-                    "Buy " + plan.Count + " champion" + (plan.Count == 1 ? "" : "s") + " for " + cost.ToString("N0") +
+                string text = "Buy " + plan.Count + " champion" + (plan.Count == 1 ? "" : "s") + " for " + cost.ToString("N0") +
                     " Blue Essence (you have " + essence.ToString("N0") + ")?\n\n" + names +
                     (skipped > 0 ? "\n\n" + skipped + " more stay unbought - not enough Blue Essence." : "") +
-                    "\n\nOnly Blue Essence is used, never RP.",
-                    "Buy champions", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-                if (answer != DialogResult.Yes) return;
+                    "\n\nOnly Blue Essence is used, never RP.";
+                if (!DarkDialog.Confirm(this, "Buy champions", text, "Buy " + plan.Count)) return;
 
                 buyingChampions = true;
                 buyButton.Enabled = false;

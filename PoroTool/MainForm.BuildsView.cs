@@ -112,9 +112,9 @@ namespace PoroTool
 
             // Three separate corners of the client, so they can be written side by side.
             var work = new List<(string Name, Task<string> Result)>();
-            if ((parts & ExportParts.Runes) != 0) work.Add(("runes", ExportPartAsync(() => ExportRunesAsync(build, champion))));
-            if ((parts & ExportParts.Items) != 0) work.Add(("items", ExportPartAsync(() => ExportItemSetAsync(build, RunePagePrefix + ": " + title))));
-            if ((parts & ExportParts.Spells) != 0) work.Add(("spells", ExportPartAsync(() => ExportSpellsAsync(build))));
+            if ((parts & ExportParts.Runes) != 0) work.Add(("runes", ExportPartAsync(token => ExportRunesAsync(build, champion, token))));
+            if ((parts & ExportParts.Items) != 0) work.Add(("items", ExportPartAsync(token => ExportItemSetAsync(build, RunePagePrefix + ": " + title, token))));
+            if ((parts & ExportParts.Spells) != 0) work.Add(("spells", ExportPartAsync(token => ExportSpellsAsync(build, token))));
             await Task.WhenAll(work.Select(part => part.Result));
 
             var done = work.Where(part => part.Result.Result == "").Select(part => part.Name).ToList();
@@ -133,30 +133,38 @@ namespace PoroTool
         }
 
         private const string NotInChampSelect = "not in champ select";
+        private const int ExportTimeoutMs = 10000;
 
-        /// <summary>Runs one part on a worker thread. The result is what went wrong, "" when it worked.</summary>
-        private static async Task<string> ExportPartAsync(Func<Task<string>> part)
+        /// <summary>
+        /// Runs one part on a worker thread. The result is what went wrong, ""
+        /// when it worked. The token ends every request of a part that takes too
+        /// long, so nothing is written after it was reported as failed.
+        /// </summary>
+        private static async Task<string> ExportPartAsync(Func<CancellationToken, Task<string>> part)
         {
-            try { return await Task.Run(part); }
-            catch (Exception ex)
+            using (var timeout = new CancellationTokenSource(ExportTimeoutMs))
             {
-                Log.Write("export: " + ex);
-                return ex is System.Net.Http.HttpRequestException ? "the client didn't answer" : ex.Message;
+                try { return await Task.Run(() => part(timeout.Token)); }
+                catch (Exception ex)
+                {
+                    Log.Write("export: " + ex);
+                    return ex is System.Net.Http.HttpRequestException || ex is OperationCanceledException ? "the client didn't answer" : ex.Message;
+                }
             }
         }
 
-        private async Task<string> ExportRunesAsync(ChampionBuild build, string champion)
+        private async Task<string> ExportRunesAsync(ChampionBuild build, string champion, CancellationToken token)
         {
-            return build.Runes == null ? "u.gg has none for this role" : await WriteRunePageAsync(build.Runes, champion);
+            return build.Runes == null ? "u.gg has none for this role" : await WriteRunePageAsync(build.Runes, champion, token);
         }
 
-        private async Task<string> ExportSpellsAsync(ChampionBuild build)
+        private async Task<string> ExportSpellsAsync(ChampionBuild build, CancellationToken token)
         {
             var ids = build.Spells?.Ids;
             if (ids == null || ids.Count != 2) return "u.gg has none for this role";
 
             const string url = "/lol-champ-select/v1/session/my-selection";
-            if (!(await league.Get(url) is JsonObject mine) || !mine.ContainsKey("spell1Id")) return NotInChampSelect;
+            if (!(await league.Get(url, token) is JsonObject mine) || !mine.ContainsKey("spell1Id")) return NotInChampSelect;
 
             // Flash stays on the key it is on now (F when it isn't taken);
             // without Flash, a spell that is taken already keeps its key.
@@ -168,7 +176,7 @@ namespace PoroTool
             if (swap) (first, second) = (second, first);
 
             var body = new JsonObject { ["spell1Id"] = first, ["spell2Id"] = second };
-            var (status, content) = await league.Request("PATCH", url, SimpleJson.SerializeObject(body));
+            var (status, content) = await league.Request("PATCH", url, SimpleJson.SerializeObject(body), token);
             Log.Write("export: spells " + first + "," + second + " -> HTTP " + status + " " + Log.Snippet(content));
             return status >= 200 && status < 300 ? "" : "HTTP " + status + ErrorDetail(content);
         }
@@ -178,16 +186,16 @@ namespace PoroTool
         /// that are missing, so nothing is sent unless the current ones could
         /// be read, and the user's own sets go back exactly as they came.
         /// </summary>
-        private async Task<string> ExportItemSetAsync(ChampionBuild build, string title)
+        private async Task<string> ExportItemSetAsync(ChampionBuild build, string title, CancellationToken token)
         {
             var set = MakeItemSet(build, title);
             if (set == null) return "u.gg has none for this role";
 
-            long summonerId = await league.Get("/lol-summoner/v1/current-summoner") is JsonObject me ? LongOf(me, "summonerId") : 0;
+            long summonerId = await league.Get("/lol-summoner/v1/current-summoner", token) is JsonObject me ? LongOf(me, "summonerId") : 0;
             if (summonerId <= 0) return "could not read your account from the client";
 
             string url = "/lol-item-sets/v1/item-sets/" + summonerId + "/sets";
-            var (status, sets) = await league.Request("GET", url, null);
+            var (status, sets) = await league.Request("GET", url, null, token);
             string changed = status == 200 ? ItemSetText.With(sets, build.ChampionId, RunePagePrefix + ":", SimpleJson.SerializeObject(set)) : null;
             if (changed == null)
             {
@@ -196,7 +204,7 @@ namespace PoroTool
             }
 
             string content;
-            (status, content) = await league.Request("PUT", url, changed);
+            (status, content) = await league.Request("PUT", url, changed, token);
             Log.Write("export: item set '" + title + "' -> HTTP " + status + " " + Log.Snippet(content));
             return status >= 200 && status < 300 ? "" : "HTTP " + status + ErrorDetail(content);
         }

@@ -100,7 +100,7 @@ namespace PoroTool
             {
                 Size = new Size(0, 32), WrapContents = false, Margin = Padding.Empty, BackColor = Theme.Canvas
             };
-            processButton = new PoroButton { Text = "Process", Size = new Size(104, 32) };
+            processButton = new PoroButton { Text = "Process", Size = new Size(134, 32) };
             Theme.StylePrimaryButton(processButton);
             processButton.Click += processButton_Click;
 
@@ -115,10 +115,11 @@ namespace PoroTool
             chips.TabIndex = 0;
             lootGrid.TabIndex = chestArea.TabIndex = 1;
 
-            _ = ShowCategory("CHAMPION", LootCategory.Champion);
+            // The tab can open by itself while the client is still starting its loot service.
+            _ = ShowCategory("CHAMPION", LootCategory.Champion, retries: 3);
         }
 
-        private async Task ShowCategory(string categoryKey, LootCategory category, bool afterProcessing = false)
+        private async Task ShowCategory(string categoryKey, LootCategory category, bool afterProcessing = false, int retries = 0)
         {
             if (outputPanel == null || !EnsureConnected()) return;
 
@@ -150,6 +151,16 @@ namespace PoroTool
             catch (Exception ex)
             {
                 if (Stale()) return;
+                if (retries > 0)
+                {
+                    await Task.Delay(2000);
+                    if (Stale()) return;
+                    if (league.IsConnected)
+                    {
+                        await ShowCategory(categoryKey, category, afterProcessing, retries - 1);
+                        return;
+                    }
+                }
                 lootGrid.SetRows(new List<LootGrid.Row>(), Refill.Swap);
                 lootGrid.Message = "Couldn't load your loot.";
                 SetStatus("Loading loot failed: " + ex.Message, StatusKind.Error);
@@ -167,7 +178,7 @@ namespace PoroTool
                 lootGrid.SetRows(new List<LootGrid.Row>(), Refill.Arrive);
                 lootGrid.Message = "Nothing here.";
                 UpdateLootSummary();
-                SetStatus("No loot found in this category.");
+                if (!afterProcessing) SetStatus("No loot found in this category.");   // else it says how the processing went
                 return;
             }
 
@@ -192,12 +203,16 @@ namespace PoroTool
             while (outputPanel.Controls.Count > 0) outputPanel.Controls[0].Dispose();   // disposing also removes it
         }
 
+        /// <summary>Everything owned, by category. Throws when the client doesn't answer with loot: that is not "no loot".</summary>
         private async Task<Dictionary<string, List<JsonObject>>> ReadLoot()
         {
-            var loot = new Dictionary<string, List<JsonObject>>();
-            object response = await league.Get("/lol-loot/v1/player-loot-map");
-            if (!(response is JsonObject playerLoot)) return loot;
+            // ConfigureAwait(false): the answer is big, so it is parsed off the UI thread.
+            var (status, content) = await league.Request("GET", "/lol-loot/v1/player-loot-map", null).ConfigureAwait(false);
+            if (status != 200) throw new InvalidOperationException("HTTP " + status + ErrorDetail(content));
+            if (!(SimpleJson.DeserializeObject(content) is JsonObject playerLoot)) throw new InvalidOperationException("the client sent no loot list");
             playerLoot.Remove("");
+
+            var loot = new Dictionary<string, List<JsonObject>>();
 
             foreach (var entry in playerLoot)
             {
@@ -258,6 +273,7 @@ namespace PoroTool
         {
             selectedRecipeLabel = option.Text;
             foreach (Button other in processOptions.Controls) MarkSelected(other, other == option);
+            UpdateLootSummary();
         }
 
         private static void MarkSelected(Button button, bool selected)
@@ -278,9 +294,12 @@ namespace PoroTool
             if (!shards)
             {
                 lootSummary.Text = "";
+                processButton.Text = "Process";
                 return;
             }
             long owned = lootGrid.Rows.Sum(r => r.Count), used = lootGrid.Rows.Sum(r => r.Amount);
+            // The button says what it will do: "Disenchant 13".
+            processButton.Text = selectedRecipeLabel == null ? "Process" : selectedRecipeLabel.Split(' ')[0] + " " + used.ToString("N0");
             lootSummary.Text = "Using " + used + " of " + owned + " (" + lootGrid.Rows.Count + " different)";
         }
 
@@ -294,15 +313,17 @@ namespace PoroTool
             string type = StringOf(item, "type");
             long count = LongOf(item, "count"), championId = LongOf(item, "storeItemId");
             string picture = StringOf(item, "tilePath");
+            bool permanent = type == "SKIN" || type == "CHAMPION" || type == "WARDSKIN";   // their shards end in _RENTAL
             return new LootGrid.Row
             {
                 LootId = StringOf(item, "lootId"),
                 Name = name,
-                Detail = (type == "SKIN_RENTAL" ? "Shard, " : type == "SKIN" ? "Permanent, " : "") + count + " owned",
+                Detail = (type == "SKIN_RENTAL" ? "Shard, " : permanent ? "Permanent, " : "") + count + " owned",
                 IconUrl = type.StartsWith("CHAMPION_RENTAL") || type == "CHAMPION" ? DataDragon.CommunityChampionIconUrl(championId)
                         : picture.Length > 0 ? LootAssetUrl(picture) : null,
                 Count = count,
-                Amount = use ? count : 0
+                Permanent = permanent,
+                Amount = use && type != "SKIN" ? count : 0   // a permanent skin is only used when it was ticked by hand
             };
         }
 
@@ -418,12 +439,17 @@ namespace PoroTool
 
             string key = currentCategoryKey;
             var category = currentCategory;
+            var view = outputPanel;
+            // Read and asked about once, up front: exactly what was confirmed is sent.
+            var craft = category == LootCategory.Chest ? ConfirmChest() : ConfirmShards();
+            if (craft == null || view != outputPanel || currentCategoryKey != key || !EnsureConnected()) return;
+
             processingLoot = true;
             processButton.Enabled = false;
             bool changed = false;
             try
             {
-                changed = category == LootCategory.Chest ? await CraftFromChest() : await CraftLoot();
+                changed = await craft();
             }
             catch (Exception ex)
             {
@@ -442,27 +468,44 @@ namespace PoroTool
             await ShowCategory(key, category, afterProcessing: true);
         }
 
-        /// <summary>True when something was sent to the client.</summary>
-        private async Task<bool> CraftLoot()
+        /// <summary>Asks about the ticked shards. Returns what to run then, null when there is nothing to do.</summary>
+        private Func<Task<bool>> ConfirmShards()
         {
             if (selectedRecipeLabel == null)
             {
                 SetStatus("Select a processing type first.", StatusKind.Error);
-                return false;
+                return null;
             }
-            string recipeType = RecipeTypeByLabel[selectedRecipeLabel];
-
-            // The view can be closed or switched while this runs, so the amounts are read once, up front.
-            var chosen = lootGrid.Rows.Where(r => r.Amount > 0).Select(r => (r.LootId, r.Amount)).ToList();
-            if (chosen.Count == 0)
+            var rows = lootGrid.Rows.Where(r => r.Amount > 0).ToList();
+            if (rows.Count == 0)
             {
                 SetStatus("Nothing is selected.", StatusKind.Error);
-                return false;
+                return null;
             }
 
+            string recipeType = RecipeTypeByLabel[selectedRecipeLabel];
+            var chosen = rows.Select(r => (r.LootId, r.Amount)).ToList();
+            var permanents = rows.Where(r => r.Permanent).ToList();
+            long total = rows.Sum(r => r.Amount), permanent = permanents.Sum(r => r.Amount);
+
+            var words = selectedRecipeLabel.Split(new[] { ' ' }, 2);   // "Forge into egg" becomes "Forge 3 into egg"
+            string action = words[0] + " " + total.ToString("N0");
+            string text = action + (words.Length > 1 ? " " + words[1] : "") +
+                          (permanent == 0 ? "" : permanent == total ? " (permanent)" : " (" + permanent.ToString("N0") + " of them permanent)") + "?";
+            if (permanent > 0)
+                text += "\n\nPermanent: " + string.Join(", ", permanents.Take(12).Select(r => r.Name + (r.Amount > 1 ? " x" + r.Amount : ""))) +
+                        (permanents.Count > 12 ? ", ..." : "");
+            text += "\n\n" + (recipeType == "UPGRADE" ? "This spends essence and can't be undone." : "This can't be undone.");
+            if (!DarkDialog.Confirm(this, "Loot: " + lootChips[currentCategoryKey].Text, text, action, danger: true)) return null;
+            return () => CraftLoot(recipeType, chosen);
+        }
+
+        /// <summary>True when something was sent to the client.</summary>
+        private async Task<bool> CraftLoot(string recipeType, List<(string LootId, long Amount)> chosen)
+        {
             SetStatus("Processing...");
             long queued = 0;
-            foreach (var (lootId, repeat) in chosen)
+            foreach (var (lootId, amount) in chosen)
             {
                 object response = await league.Get("/lol-loot/v1/recipes/initial-item/" + lootId);
                 if (!(response is JsonArray recipes)) continue;
@@ -470,6 +513,9 @@ namespace PoroTool
                 {
                     if (!recipe["type"].Equals(recipeType)) continue;
 
+                    // A recipe can take several at a time; never use up more than was confirmed.
+                    long repeat = amount / AmountPerCraft(recipe, lootId);
+                    if (repeat == 0) break;
                     string url = "/lol-loot/v1/recipes/" + (string)recipe["recipeName"] + "/craft?repeat=" + repeat;
                     QueueCraft(url, "[\"" + lootId + "\"]");
                     queued += repeat;
@@ -487,6 +533,14 @@ namespace PoroTool
             return true;
         }
 
+        private static long AmountPerCraft(JsonObject recipe, string lootId)
+        {
+            if (!(recipe.TryGetValue("slots", out var value) && value is JsonArray slots)) return 1;
+            return Math.Max(1, slots.OfType<JsonObject>()
+                .Where(slot => slot.TryGetValue("lootIds", out var ids) && ids is JsonArray list && list.Contains(lootId))
+                .Sum(slot => LongOf(slot, "quantity")));
+        }
+
         private void ReportProcessed(int sent, int failed)
         {
             if (failed == 0) SetStatus("Processed.", StatusKind.Success);
@@ -494,40 +548,57 @@ namespace PoroTool
             else SetStatus("Processed, but the client refused " + failed + " of " + sent + " - not enough essence or keys?", StatusKind.Error);
         }
 
-        /// <summary>True when something was sent to the client.</summary>
-        private async Task<bool> CraftFromChest()
+        /// <summary>Asks about the chosen recipe. Returns what to run then, null when there is nothing to do.</summary>
+        private Func<Task<bool>> ConfirmChest()
         {
             if (chestTable.Chosen == null)
             {
                 SetStatus("Select a material before processing.", StatusKind.Error);
-                return false;
+                return null;
             }
             var chestsRecipeComboBox = (ComboBox)outputPanel.Controls["chestsRecipeComboBox"];
             if (chestsRecipeComboBox.SelectedIndex <= 0)
             {
                 SetStatus("Select a recipe before processing.", StatusKind.Error);
-                return false;
+                return null;
             }
             var chestsRepeatNumericUpDown = (NumericUpDown)outputPanel.Controls["chestsRepeatNumericUpDown"];
             if (chestsRepeatNumericUpDown.Value <= 0)
             {
                 SetStatus("Repeat at least once.", StatusKind.Error);
-                return false;
+                return null;
             }
 
-            JsonObject recipe = chestRecipes[chestsRecipeComboBox.SelectedIndex - 1].Item2;
+            var (recipeName, recipe) = chestRecipes[chestsRecipeComboBox.SelectedIndex - 1];
+            long repeat = (long)chestsRepeatNumericUpDown.Value;
             var lootIds = new List<string>();
+            var usedUp = new List<string>();
             foreach (JsonObject slot in (JsonArray)recipe["slots"])
             {
-                var slotLootIds = (JsonArray)slot["lootIds"];
-                if (slotLootIds.Count != 0)
-                    lootIds.AddRange(slotLootIds.Cast<string>());
-                else
-                    lootIds.Add("MATERIAL_key");
+                var slotLootIds = ((JsonArray)slot["lootIds"]).Cast<string>().ToList();
+                if (slotLootIds.Count == 0) slotLootIds.Add("MATERIAL_key");
+                lootIds.AddRange(slotLootIds);
+                string amount = (Math.Max(1, LongOf(slot, "quantity")) * repeat).ToString("N0");
+                usedUp.AddRange(slotLootIds.Select(id => amount + " x " + OwnedLootName(id)));
             }
             string body = "[" + string.Join(",", lootIds.Select(id => "\"" + id + "\"")) + "]";
 
-            string url = "/lol-loot/v1/recipes/" + recipe["recipeName"] + "/craft?repeat=" + chestsRepeatNumericUpDown.Value;
+            string url = "/lol-loot/v1/recipes/" + recipe["recipeName"] + "/craft?repeat=" + repeat;
+            string text = (recipeName.Length > 0 ? recipeName : "Process") + " (" + repeat.ToString("N0") + (repeat == 1 ? " time" : " times") + ")?" +
+                          "\n\nUses up: " + string.Join(", ", usedUp) + "\n\nThis can't be undone.";
+            if (!DarkDialog.Confirm(this, "Loot: " + lootChips[currentCategoryKey].Text, text, "Process " + repeat.ToString("N0"), danger: true)) return null;
+            return () => CraftFromChest(url, body);
+        }
+
+        private string OwnedLootName(string lootId)
+        {
+            var item = lootByCategory.Values.SelectMany(items => items).FirstOrDefault(i => StringOf(i, "lootId") == lootId);
+            return item == null ? lootId : ChestItemName(item);
+        }
+
+        /// <summary>True when something was sent to the client.</summary>
+        private async Task<bool> CraftFromChest(string url, string body)
+        {
             SetStatus("Processing...");
             var (status, _) = await league.Request("POST", url, body);
             ReportProcessed(1, status >= 200 && status < 300 ? 0 : 1);
@@ -643,6 +714,7 @@ namespace PoroTool
         {
             public string LootId, Name, Detail, IconUrl;
             public long Count, Amount;
+            public bool Permanent;
             internal int Index;
             internal double Tick;            // the check mark's fade
             internal Anim.Handle Fade;

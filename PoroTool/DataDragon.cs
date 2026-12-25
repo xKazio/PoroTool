@@ -8,7 +8,8 @@ namespace PoroTool
 {
     /// <summary>
     /// Read-only champion/skin metadata from Riot's Data Dragon CDN, used by
-    /// the profile background picker. Responses are cached for the session.
+    /// the profile background picker. Responses are cached for the session;
+    /// GameAssets asks for a new version once a day.
     /// Kept on its own HttpClient: the LCU one carries Basic auth and skips
     /// certificate validation, which must never reach a public host.
     /// </summary>
@@ -39,19 +40,40 @@ namespace PoroTool
 
         public static async Task<string> GetVersionAsync()
         {
-            if (version != null) return version;
+            return version ?? (version = await DownloadVersionAsync().ConfigureAwait(false));
+        }
 
+        /// <summary>
+        /// Looks for a new patch. The champion list is swapped together with the
+        /// version, so nothing is lost when a download fails.
+        /// </summary>
+        public static async Task RefreshAsync()
+        {
+            string newest = await DownloadVersionAsync().ConfigureAwait(false);
+            if (newest == version) return;
+            var list = await DownloadChampionsAsync(newest).ConfigureAwait(false);
+            version = newest;
+            champions = list;
+        }
+
+        private static async Task<string> DownloadVersionAsync()
+        {
             var json = await http.GetStringAsync("https://ddragon.leagueoflegends.com/api/versions.json").ConfigureAwait(false);
             var versions = (JsonArray)SimpleJson.DeserializeObject(json);
-            version = (string)versions[0];
-            return version;
+            return (string)versions[0];
         }
 
         public static async Task<List<ChampionEntry>> GetChampionsAsync()
         {
             if (champions != null) return champions;
 
-            string v = await GetVersionAsync().ConfigureAwait(false);
+            var list = await DownloadChampionsAsync(await GetVersionAsync().ConfigureAwait(false)).ConfigureAwait(false);
+            champions = list;
+            return list;
+        }
+
+        private static async Task<List<ChampionEntry>> DownloadChampionsAsync(string v)
+        {
             var json = await http.GetStringAsync("https://ddragon.leagueoflegends.com/cdn/" + v + "/data/en_US/champion.json").ConfigureAwait(false);
             var root = (JsonObject)SimpleJson.DeserializeObject(json);
             var data = (JsonObject)root["data"];
@@ -68,9 +90,7 @@ namespace PoroTool
                 });
             }
             list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-
-            champions = list;
-            return champions;
+            return list;
         }
 
         public static async Task<List<SkinEntry>> GetSkinsAsync(ChampionEntry champion)
