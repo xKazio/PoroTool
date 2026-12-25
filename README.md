@@ -1,6 +1,32 @@
-# Poro Tool
+<p align="center"><img src="docs/logo.png" width="150" alt="A fluffy poro sticking its tongue out"></p>
+<h1 align="center">Poro Tool</h1>
+<p align="center">A small desktop companion for League of Legends.<br>
+<a href="https://github.com/xKazio/PoroTool/releases/latest"><b>Download the latest version</b></a> · <a href="https://github.com/xKazio/PoroTool/releases/download/v3.0/PoroTool-showcase.mp4">Watch the video</a></p>
 
-A small desktop utility for League of Legends that does the boring loot work for you:
+![A quick look at Poro Tool](docs/preview.webp)
+
+## In champ select and in game
+
+- **Live board** — your champ-select teammates' Riot IDs (even while names are hidden), with rank, LP, win rate, champion record and last games on a card each; in game the enemy team too. Ranks and games come from your local client, win rates and champion records from u.gg, which gets the players' Riot IDs for that (Settings > Player data turns it off).
+- **Build for your pick** — once you lock in: u.gg's most played runes, spells, items and skill order for your champion and role, and one click to export them into League.
+- **Auto-accept** the ready check.
+- **Multi-search** — open an OP.GG / DeepLoL / U.GG / Tracker.gg lookup for the revealed players.
+- **Dodge** — leave champ select now, or arm a last-second dodge that fires just before the game starts. Riot no longer lets apps leave ranked/normal champ select, so there Poro Tool closes League and starts it again (a normal dodge, ~15–30 s); where the client still allows quitting it just leaves.
+- **Ragequeue** — one click to start your usual queue, with optional auto pick & lock (a pick order: if your champion is banned or taken, the next one is picked), auto ban, auto dodge (re-queues after the dodge timer) and auto runes (u.gg's most played page for your champion and assigned role).
+- **MENTAL** — for your own good: blocks Ranked Solo/Duo. Start that queue and you're right back in the lobby; every other queue works.
+- **Discord status** — shows League on your Discord profile with your rank and, as the big image, your summoner icon or the champion / skin you're playing. No setup: it connects on its own.
+- **Update notifications** — tells you when a new version is on GitHub and opens the release page.
+- **Runs in the background** — closing the window keeps Poro Tool in the tray next to the clock, and *Settings* can start it with Windows, so auto-accept, Ragequeue and the Discord status are ready whenever you open League.
+
+![Champ select: your team, the enemy picks and your build](docs/screenshot.png)
+
+<details><summary>In game</summary>
+
+![Both teams in game](docs/in-game.png)
+
+</details>
+
+## Loot and collection
 
 - **Bulk disenchant / upgrade** champion shards, skin shards, emotes, ward skins, icons and eternals — no client animations, no clicking one shard at a time.
 - **Forge companions and emotes** in batches.
@@ -13,20 +39,17 @@ A small desktop utility for League of Legends that does the boring loot work for
 - **Buy missing champions** — buys every champion you don't own with Blue Essence, cheapest first, and leaves the rest when the essence runs out. Never spends RP.
 - **Friends cleanup** — search and tick friends on a checklist, then bulk unfriend or block them in one go.
 - **API console** — send raw requests to the LCU and inspect the responses.
-- **Live board** — your champ-select teammates' Riot IDs (even while names are hidden), with rank, LP, win rate, champion record and last games on a card each; in game the enemy team too. Ranks and games come from your local client, win rates and champion records from u.gg, which gets the players' Riot IDs for that (Settings > Player data turns it off).
-- **Build for your pick** — once you lock in: u.gg's most played runes, spells, items and skill order for your champion and role, and one click to export them into League.
-- **Auto-accept** the ready check.
-- **Multi-search** — open an OP.GG / DeepLoL / U.GG / Tracker.gg lookup for the revealed players.
-- **Dodge** — leave champ select now, or arm a last-second dodge that fires just before the game starts. Riot no longer lets apps leave ranked/normal champ select, so there Poro Tool closes League and starts it again (a normal dodge, ~15–30 s); where the client still allows quitting it just leaves.
-- **Ragequeue** — one click to start your usual queue, with optional auto pick & lock (a pick order: if your champion is banned or taken, the next one is picked), auto ban, auto dodge (re-queues after the dodge timer) and auto runes (u.gg's most played page for your champion and assigned role).
-- **MENTAL** — for your own good: blocks Ranked Solo/Duo. Start that queue and you're right back in the lobby; every other queue works.
-- **Discord status** — shows League on your Discord profile with your rank and, as the big image, your summoner icon or the champion / skin you're playing. No setup: it connects on its own.
-- **Update notifications** — tells you when a new version is on GitHub and opens the release page.
-- **Runs in the background** — closing the window keeps Poro Tool in the tray next to the clock, and *Settings* can start it with Windows, so auto-accept, Ragequeue and the Discord status are ready whenever you open League.
+
+<details><summary>Loot and profile backgrounds</summary>
+
+![Loot](docs/loot.jpg)
+![Profile backgrounds](docs/backgrounds.jpg)
+
+</details>
+
+(The players in the pictures and the video are made up.)
 
 Poro Tool talks to the official local League Client API (LCU) — the same one the client itself uses. It doesn't touch the game, doesn't read memory and doesn't automate gameplay.
-
-![Poro Tool](docs/screenshot.png)
 
 ## Download
 
@@ -38,7 +61,7 @@ Grab `PoroTool.exe` from the [latest release](https://github.com/xKazio/PoroTool
 
 1. Start the League client and log in.
 2. Run `PoroTool.exe` — the status bar at the bottom shows when it connects.
-3. Pick a loot category, adjust the amounts, choose *Disenchant* / *Upgrade* / *Forge* and hit **Process**.
+3. Join a lobby or a champ select and the **Live** tab comes up by itself. For loot, open **Loot**, pick a category, adjust the amounts, choose *Disenchant* / *Upgrade* / *Forge* and confirm.
 
 If it doesn't connect, give it a few seconds after logging in. Running Poro Tool as administrator can help on some setups.
 
