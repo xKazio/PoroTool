@@ -255,29 +255,35 @@ namespace PoroTool
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
+            PaintOver(this, hot, ref m);
+        }
+
+        /// <summary>Call after a combo box handled a message: draws the dark frame and arrow over what Windows painted.</summary>
+        internal static void PaintOver(ComboBox box, bool hot, ref Message m)
+        {
             const int wmPaint = 0x000F, wmPrintClient = 0x0318;
             if (m.Msg != wmPaint && m.Msg != wmPrintClient) return;
 
-            using (var g = m.Msg == wmPrintClient ? Graphics.FromHdc(m.WParam) : Graphics.FromHwnd(Handle))
+            using (var g = m.Msg == wmPrintClient ? Graphics.FromHdc(m.WParam) : Graphics.FromHwnd(box.Handle))
             {
-                var fill = !Enabled ? Theme.SurfaceAlt : hot ? Theme.SurfaceHover : Theme.Surface;
-                int arrow = SystemInformation.VerticalScrollBarWidth + 2;
-                var button = new Rectangle(Width - arrow, 0, arrow, Height);
+                var fill = !box.Enabled ? Theme.SurfaceAlt : hot ? Theme.SurfaceHover : Theme.Surface;
+                int width = box.Width, height = box.Height, arrow = SystemInformation.VerticalScrollBarWidth + 2;
+                var button = new Rectangle(width - arrow, 0, arrow, height);
                 using (var brush = new SolidBrush(fill)) g.FillRectangle(brush, button);
-                if (!Enabled)
+                if (!box.Enabled)
                 {
                     // The system paints a disabled box light grey; redo the text part too.
-                    using (var brush = new SolidBrush(fill)) g.FillRectangle(brush, ClientRectangle);
-                    Draw.Text(g, Text, Font, new Rectangle(5, 0, Width - arrow - 6, Height), Theme.Mix(Theme.TextMuted, fill, 0.35));
+                    using (var brush = new SolidBrush(fill)) g.FillRectangle(brush, 0, 0, width, height);
+                    Draw.Text(g, box.Text, box.Font, new Rectangle(5, 0, width - arrow - 6, height), Theme.Mix(Theme.TextMuted, fill, 0.35));
                 }
-                using (var pen = new Pen(Focused || DroppedDown ? Theme.Pink : Theme.Hairline))
-                    g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-                if (Enabled)
-                    using (var edge = new Pen(Theme.Surface)) g.DrawRectangle(edge, 1, 1, Width - arrow - 2, Height - 3);
+                using (var pen = new Pen(box.Focused || box.DroppedDown ? Theme.Pink : Theme.Hairline))
+                    g.DrawRectangle(pen, 0, 0, width - 1, height - 1);
+                if (box.Enabled)
+                    using (var edge = new Pen(Theme.Surface)) g.DrawRectangle(edge, 1, 1, width - arrow - 2, height - 3);
 
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                float cx = button.X + button.Width / 2f - 1, cy = Height / 2f;
-                using (var pen = new Pen(Enabled ? Theme.TextMuted : Theme.Hairline, 1.6f))
+                float cx = button.X + button.Width / 2f - 1, cy = height / 2f;
+                using (var pen = new Pen(box.Enabled ? Theme.TextMuted : Theme.Hairline, 1.6f))
                     g.DrawLines(pen, new[] { new PointF(cx - 4, cy - 2), new PointF(cx, cy + 2), new PointF(cx + 4, cy - 2) });
             }
         }

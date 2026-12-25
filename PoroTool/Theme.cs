@@ -158,6 +158,7 @@ namespace PoroTool
             combo.DrawMode = DrawMode.OwnerDrawFixed;
             combo.DrawItem += DrawComboBoxItem;
             DarkScrollBars(combo, "DarkMode_CFD");
+            if (!(combo is PoroComboBox)) new ComboFrame(combo);
             // The open list is a window of its own, with its own scroll bar.
             void DarkList()
             {
@@ -210,6 +211,26 @@ namespace PoroTool
             {
                 g.DrawLines(pen, new[] { new PointF(x - 3, up + 1.5f), new PointF(x, up - 1.5f), new PointF(x + 3, up + 1.5f) });
                 g.DrawLines(pen, new[] { new PointF(x - 3, down - 1.5f), new PointF(x, down + 1.5f), new PointF(x + 3, down - 1.5f) });
+            }
+        }
+
+        /// <summary>Gives a plain ComboBox the look of a PoroComboBox.</summary>
+        private sealed class ComboFrame : NativeWindow
+        {
+            private readonly ComboBox combo;
+
+            public ComboFrame(ComboBox combo)
+            {
+                this.combo = combo;
+                if (combo.IsHandleCreated) AssignHandle(combo.Handle);
+                combo.HandleCreated += (s, e) => AssignHandle(combo.Handle);
+                combo.HandleDestroyed += (s, e) => ReleaseHandle();
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                base.WndProc(ref m);
+                PoroComboBox.PaintOver(combo, false, ref m);
             }
         }
 
