@@ -18,7 +18,7 @@
 - **Update notifications** — tells you when a new version is on GitHub and opens the release page.
 - **Runs in the background** — closing the window keeps Poro Tool in the tray next to the clock, and *Settings* can start it with Windows, so auto-accept, Ragequeue and the Discord status are ready whenever you open League.
 
-![Champ select: your team, the enemy picks and your build](docs/screenshot.png)
+![Champ select: your team, the enemy picks and your build](docs/champ-select.png)
 
 <details><summary>In game</summary>
 
