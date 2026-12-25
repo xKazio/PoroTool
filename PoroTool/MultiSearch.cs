@@ -28,13 +28,41 @@ namespace PoroTool
                 case "deeplol":
                     return "https://deeplol.gg/multi/" + region + "/" + joinedHash;
                 case "ugg":
-                    // U.GG joins Name-Tag and takes region as "<webRegion>1" lowercased (e.g. na1).
+                    // U.GG joins Name-Tag and has region names of its own (e.g. na1).
                     string dashNames = Encode(string.Join(",", namesWithTag.Select(n => n.Replace('#', '-'))));
-                    return "https://u.gg/multisearch?region=" + (region + "1").ToLowerInvariant() + "&summoners=" + dashNames;
+                    return "https://u.gg/multisearch?region=" + (UggRegion(region) ?? "na1") + "&summoners=" + dashNames;
                 case "tracker":
                     return "https://tracker.gg/lol/multisearch/" + region + "/" + joinedHash;
                 default: // opgg
                     return "https://www.op.gg/multisearch/" + region + "?summoners=" + joinedHash;
+            }
+        }
+
+        /// <summary>
+        /// u.gg's id for the client's web region (or platform id, any case),
+        /// null for one it doesn't know.
+        /// </summary>
+        public static string UggRegion(string region)
+        {
+            switch ((region ?? "").Trim().ToUpperInvariant())
+            {
+                case "NA": case "NA1": return "na1";
+                case "EUW": case "EUW1": return "euw1";
+                case "EUNE": case "EUN1": return "eun1";
+                case "KR": return "kr";
+                case "BR": case "BR1": return "br1";
+                case "JP": case "JP1": return "jp1";
+                case "LAN": case "LA1": return "la1";
+                case "LAS": case "LA2": return "la2";
+                case "OCE": case "OC1": return "oc1";
+                case "TR": case "TR1": return "tr1";
+                case "RU": return "ru";
+                case "SG": case "SG2":
+                case "PH": case "PH2": case "TH": case "TH2": return "sg2";   // the Philippines and Thailand moved there
+                case "TW": case "TW2": return "tw2";
+                case "VN": case "VN2": return "vn2";
+                case "ME": case "ME1": return "me1";
+                default: return null;
             }
         }
 
