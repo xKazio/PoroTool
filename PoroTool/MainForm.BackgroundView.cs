@@ -24,11 +24,6 @@ namespace PoroTool
         private DataDragon.ChampionEntry backgroundSelectedChampion; // null while picking a champion
         private CancellationTokenSource backgroundGridCts;
 
-        private void backgroundButton_Click(object sender, EventArgs e)
-        {
-            ShowFeatureView(BuildBackgroundView);
-        }
-
         private void BuildBackgroundView(Panel panel)
         {
             backgroundSelectedChampion = null;

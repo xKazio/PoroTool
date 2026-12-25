@@ -21,11 +21,6 @@ namespace PoroTool
 
         private List<PurchaseRow> purchaseRows;
 
-        private void purchaseDatesButton_Click(object sender, EventArgs e)
-        {
-            ShowFeatureView(BuildPurchaseDatesView);
-        }
-
         private void BuildPurchaseDatesView(Panel panel)
         {
             var listView = new ListView

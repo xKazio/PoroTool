@@ -664,11 +664,6 @@ namespace PoroTool
 
         // ---------- View ----------
 
-        private void ragequeueButton_Click(object sender, EventArgs e)
-        {
-            ShowFeatureView(BuildRagequeueView, requireConnection: false);
-        }
-
         private void BuildRagequeueView(Panel panel)
         {
             var token = viewCts.Token;

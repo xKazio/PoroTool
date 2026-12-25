@@ -16,7 +16,7 @@ namespace PoroTool
         private static readonly object sync = new object();
 
         public static string FilePath =>
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PoroTool", "poro.log");
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), DevMode.DataFolder, "poro.log");
 
         public static void Write(string message)
         {

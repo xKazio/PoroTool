@@ -142,6 +142,12 @@ namespace PoroTool
 
         private async Task<DodgeOutcome> RestartDodgeAsync(int gracefulMs)
         {
+            if (DevMode.Active)
+            {
+                lastDodgeError = "a test run never closes League";
+                return DodgeOutcome.Failed;
+            }
+
             // Never close League once the game is about to be created: that
             // would turn the dodge into leaving the game.
             var timer = await WithTimeout(ChampSelectTimerAsync(), 1500, (Phase: "", MsLeft: 0L, QuitAllowed: false));

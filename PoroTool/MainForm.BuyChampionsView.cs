@@ -38,11 +38,6 @@ namespace PoroTool
 
         private bool buyingChampions;
 
-        private void buyChampionsButton_Click(object sender, EventArgs e)
-        {
-            ShowFeatureView(BuildBuyChampionsView);
-        }
-
         private void BuildBuyChampionsView(Panel panel)
         {
             var token = viewCts.Token;

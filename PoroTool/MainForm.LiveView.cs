@@ -32,6 +32,8 @@ namespace PoroTool
         private volatile bool suppressDodgeEvent;
 
         // Live view controls; null while the view is not on screen.
+        private LiveBoard liveBoard;
+        private BuildPanel liveBuildPanel;
         private FlowLayoutPanel revealListPanel;
         private Label revealPhaseLabel;
         private CheckBox dodgeArmCheckBox;
@@ -234,11 +236,6 @@ namespace PoroTool
         }
 
         // ---------- View ----------
-
-        private void lobbyRevealButton_Click(object sender, EventArgs e)
-        {
-            ShowFeatureView(BuildLiveView, requireConnection: false);
-        }
 
         private void BuildLiveView(Panel panel)
         {

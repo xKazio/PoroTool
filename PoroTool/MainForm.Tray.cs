@@ -59,7 +59,7 @@ namespace PoroTool
 
             // An autostart entry left over from where the exe used to be is
             // pointed at the current location.
-            if (IsAutostartEnabled() && !AutostartPointsHere()) SetAutostart(true);
+            if (!DevMode.Active && IsAutostartEnabled() && !AutostartPointsHere()) SetAutostart(true);
         }
 
         /// <summary>
@@ -156,6 +156,7 @@ namespace PoroTool
         /// <summary>Adds or removes the current user's "start with Windows" entry.</summary>
         private static bool SetAutostart(bool enabled)
         {
+            if (DevMode.Active) return true;
             try
             {
                 using (var key = Registry.CurrentUser.CreateSubKey(RunKeyPath))
@@ -174,11 +175,6 @@ namespace PoroTool
         }
 
         // ---------- View ----------
-
-        private void settingsButton_Click(object sender, EventArgs e)
-        {
-            ShowFeatureView(BuildSettingsView, requireConnection: false);
-        }
 
         private void BuildSettingsView(Panel panel)
         {
@@ -214,30 +210,6 @@ namespace PoroTool
             layout.Controls.Add(MakeMutedLabel(
                 "Click the tray icon to open the window again; right-click it and choose Exit to quit.", 460));
             panel.Controls.Add(layout);
-        }
-
-        /// <summary>Adds a "Settings" button next to "Legal note" at the bottom of the sidebar.</summary>
-        private void AddSettingsButton()
-        {
-            var settingsButton = new Button { Text = "Settings", Size = new Size(95, 26), Margin = new Padding(0, 0, 6, 0) };
-            Theme.StyleTextButton(settingsButton);
-            settingsButton.Click += settingsButton_Click;
-
-            int index = sidebarBottom.Controls.GetChildIndex(legalNoteButton);
-            var row = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = false,
-                Margin = new Padding(0),
-                Size = new Size(196, 26),
-                BackColor = Theme.Sidebar
-            };
-            sidebarBottom.Controls.Remove(legalNoteButton);
-            legalNoteButton.Size = new Size(95, 26);
-            row.Controls.Add(settingsButton);
-            row.Controls.Add(legalNoteButton);
-            sidebarBottom.Controls.Add(row);
-            sidebarBottom.Controls.SetChildIndex(row, index);
         }
     }
 }

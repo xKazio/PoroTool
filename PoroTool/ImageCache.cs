@@ -37,7 +37,7 @@ namespace PoroTool
             {
                 cacheDir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "PoroTool", "imgcache");
+                    DevMode.DataFolder, "imgcache");
                 Directory.CreateDirectory(cacheDir);
                 diskEnabled = true;
             }
@@ -47,14 +47,30 @@ namespace PoroTool
             }
         }
 
-        public static Task<Image> GetIconAsync(string url, int width, int height, CancellationToken token)
+        /// <summary>
+        /// Icon scaled to the given size. With trim, transparent borders are cut
+        /// off first (the rank crests waste half their frame on them) and the
+        /// picture keeps its proportions, centred.
+        /// </summary>
+        public static Task<Image> GetIconAsync(string url, int width, int height, CancellationToken token, bool trim = false)
         {
-            return GetAsync(icons, url, width, height, token);
+            return GetAsync(icons, url, width, height, token, trim);
         }
 
         public static Task<Image> GetSplashAsync(string url, int width, int height, CancellationToken token)
         {
-            return GetAsync(splashes, url, width, height, token);
+            return GetAsync(splashes, url, width, height, token, false);
+        }
+
+        /// <summary>The icon if it is already in memory, else null. Never waits.</summary>
+        public static Image PeekIcon(string url, int width, int height, bool trim = false)
+        {
+            lock (sync) return icons.TryGetValue(KeyOf(url, width, height, trim), out var image) ? image : null;
+        }
+
+        private static string KeyOf(string url, int width, int height, bool trim)
+        {
+            return url + (trim ? "|t" : "|") + width + "x" + height;
         }
 
         /// <summary>
@@ -72,20 +88,22 @@ namespace PoroTool
             }
         }
 
-        private static async Task<Image> GetAsync(Dictionary<string, Image> cache, string url, int width, int height, CancellationToken token)
+        private static async Task<Image> GetAsync(Dictionary<string, Image> cache, string url, int width, int height, CancellationToken token, bool trim)
         {
+            // The same picture is used in several sizes, so the size is part of the key.
+            string key = KeyOf(url, width, height, trim);
             lock (sync)
             {
-                if (cache.TryGetValue(url, out var cached)) return cached;
+                if (cache.TryGetValue(key, out var cached)) return cached;
             }
 
-            string diskPath = diskEnabled ? DiskPath(url, width, height) : null;
+            string diskPath = diskEnabled ? DiskPath(trim ? url + "_trim" : url, width, height) : null;
 
             // Disk read + decode on a worker thread so a cache full of icons
             // never blocks the UI thread, and without holding the network gate.
             if (diskPath != null)
             {
-                var fromDisk = await Task.Run(() => LoadFromDisk(cache, url, diskPath, token)).ConfigureAwait(false);
+                var fromDisk = await Task.Run(() => LoadFromDisk(cache, key, diskPath, token)).ConfigureAwait(false);
                 if (fromDisk != null) return fromDisk;
             }
 
@@ -97,25 +115,25 @@ namespace PoroTool
                 token.ThrowIfCancellationRequested();
                 lock (sync)
                 {
-                    if (cache.TryGetValue(url, out var cached)) return cached;
+                    if (cache.TryGetValue(key, out var cached)) return cached;
                 }
 
                 byte[] bytes = await http.GetByteArrayAsync(url).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
 
-                Image thumbnail = MakeThumbnail(bytes, width, height);
+                Image thumbnail = MakeThumbnail(bytes, width, height, trim);
                 // Persist before sharing the bitmap: at this point no control
                 // references it, so Save() can read it without a threading race.
                 if (diskPath != null) SaveToDisk(diskPath, thumbnail);
 
                 lock (sync)
                 {
-                    if (cache.TryGetValue(url, out var raced))
+                    if (cache.TryGetValue(key, out var raced))
                     {
                         thumbnail.Dispose();
                         return raced;
                     }
-                    cache[url] = thumbnail;
+                    cache[key] = thumbnail;
                 }
                 return thumbnail;
             }
@@ -134,7 +152,7 @@ namespace PoroTool
             }
         }
 
-        private static Image LoadFromDisk(Dictionary<string, Image> cache, string url, string path, CancellationToken token)
+        private static Image LoadFromDisk(Dictionary<string, Image> cache, string key, string path, CancellationToken token)
         {
             try
             {
@@ -145,12 +163,12 @@ namespace PoroTool
                 Image image = LoadBitmapNoLock(bytes);
                 lock (sync)
                 {
-                    if (cache.TryGetValue(url, out var raced))
+                    if (cache.TryGetValue(key, out var raced))
                     {
                         image.Dispose();
                         return raced;
                     }
-                    cache[url] = image;
+                    cache[key] = image;
                 }
                 return image;
             }
@@ -188,25 +206,72 @@ namespace PoroTool
 
         private static Image LoadBitmapNoLock(byte[] bytes)
         {
-            // new Bitmap(img) copies the pixels, so the stream can be closed
-            // immediately without the returned image losing its backing store.
+            // Drawing into a new bitmap copies the pixels, so the stream can be
+            // closed immediately without the returned image losing its backing
+            // store. Premultiplied alpha is what GDI+ blits fastest.
             using (var ms = new MemoryStream(bytes))
             using (var img = Image.FromStream(ms))
-                return new Bitmap(img);
+            {
+                var copy = new Bitmap(img.Width, img.Height, PixelFormat.Format32bppPArgb);
+                using (var graphics = Graphics.FromImage(copy))
+                    graphics.DrawImage(img, new Rectangle(0, 0, copy.Width, copy.Height));
+                return copy;
+            }
         }
 
-        private static Image MakeThumbnail(byte[] bytes, int width, int height)
+        private static Image MakeThumbnail(byte[] bytes, int width, int height, bool trim)
         {
             using (var stream = new MemoryStream(bytes))
-            using (var full = Image.FromStream(stream))
+            using (var full = new Bitmap(stream))
             {
-                var thumbnail = new Bitmap(width, height);
+                var source = trim ? OpaqueBounds(full) : new Rectangle(0, 0, full.Width, full.Height);
+                var target = new Rectangle(0, 0, width, height);
+                if (trim)
+                {
+                    double scale = Math.Min((double)width / source.Width, (double)height / source.Height);
+                    int w = Math.Max(1, (int)(source.Width * scale)), h = Math.Max(1, (int)(source.Height * scale));
+                    target = new Rectangle((width - w) / 2, (height - h) / 2, w, h);
+                }
+
+                var thumbnail = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
                 using (var graphics = Graphics.FromImage(thumbnail))
+                using (var edges = new ImageAttributes())
                 {
                     graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    graphics.DrawImage(full, 0, 0, width, height);
+                    graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    edges.SetWrapMode(WrapMode.TileFlipXY);   // no dark rim from blending with outside pixels
+                    graphics.DrawImage(full, target, source.X, source.Y, source.Width, source.Height, GraphicsUnit.Pixel, edges);
                 }
                 return thumbnail;
+            }
+        }
+
+        /// <summary>The part of the picture that isn't (nearly) transparent.</summary>
+        private static Rectangle OpaqueBounds(Bitmap image)
+        {
+            var all = new Rectangle(0, 0, image.Width, image.Height);
+            var data = image.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var pixels = new int[data.Stride / 4 * image.Height];
+                System.Runtime.InteropServices.Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+                int row = data.Stride / 4, left = image.Width, top = image.Height, right = -1, bottom = -1;
+                for (int y = 0; y < image.Height; y++)
+                {
+                    for (int x = 0; x < image.Width; x++)
+                    {
+                        if ((uint)pixels[y * row + x] >> 24 < 24) continue;
+                        if (x < left) left = x;
+                        if (x > right) right = x;
+                        if (y < top) top = y;
+                        if (y > bottom) bottom = y;
+                    }
+                }
+                return right < 0 ? all : Rectangle.FromLTRB(left, top, right + 1, bottom + 1);
+            }
+            finally
+            {
+                image.UnlockBits(data);
             }
         }
 

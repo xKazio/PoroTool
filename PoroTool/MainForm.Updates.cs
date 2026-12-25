@@ -48,7 +48,7 @@ namespace PoroTool
                 updateTimer.Interval = (int)UpdateCheckInterval.TotalMilliseconds;
                 await CheckForUpdatesAsync();
             };
-            updateTimer.Start();
+            if (!DevMode.Active) updateTimer.Start();
         }
 
         private async Task CheckForUpdatesAsync()

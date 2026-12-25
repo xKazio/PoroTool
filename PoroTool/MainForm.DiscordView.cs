@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Threading.Tasks;
@@ -64,6 +64,7 @@ namespace PoroTool
 
         private void StartDiscord(bool announce)
         {
+            if (DevMode.Active) return;
             discordStartedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             discordLastKey = "";
             discordTimer.Start();
@@ -365,11 +366,6 @@ namespace PoroTool
         }
 
         // ---------- View ----------
-
-        private void discordPresenceButton_Click(object sender, EventArgs e)
-        {
-            ShowFeatureView(BuildDiscordView, requireConnection: false);
-        }
 
         private void BuildDiscordView(Panel panel)
         {

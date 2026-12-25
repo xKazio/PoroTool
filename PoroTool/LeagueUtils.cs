@@ -27,6 +27,8 @@ namespace PoroTool
         /// </summary>
         public static (string AuthToken, string Port, string RiotToken, string RiotPort)? FindClientCredentials()
         {
+            if (DevMode.Active) return DevMode.Credentials;
+
             foreach (var process in Process.GetProcessesByName("LeagueClientUx"))
             {
                 using (var searcher = new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId = " + process.Id))

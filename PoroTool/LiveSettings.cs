@@ -44,7 +44,7 @@ namespace PoroTool
         public bool CloseToTray { get; set; } = true;
 
         private static string FilePath =>
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PoroTool", "live.json");
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), DevMode.DataFolder, "live.json");
 
         public static LiveSettings Load()
         {

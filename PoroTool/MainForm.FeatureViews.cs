@@ -13,61 +13,6 @@ namespace PoroTool
     /// </summary>
     public partial class MainForm
     {
-        private CancellationTokenSource viewCts;
-
-        private void ShowLootView()
-        {
-            viewCts?.Cancel();
-            revealListPanel = null;
-            revealPhaseLabel = null;
-            dodgeArmCheckBox = null;
-            discordStateLabel = null;
-            autoDodgeCheckBox = null;
-            featurePanel.Visible = false;
-            DisposeFeatureControls();
-            ImageCache.ClearSplashCache();
-            outputPanel.Visible = true;
-        }
-
-        private void ShowFeatureView(Action<Panel> build, bool requireConnection = true)
-        {
-            if (requireConnection && !EnsureConnected()) return;
-
-            revealListPanel = null;
-            revealPhaseLabel = null;
-            dodgeArmCheckBox = null;
-            discordStateLabel = null;
-            autoDodgeCheckBox = null;
-
-            viewCts?.Cancel();
-            viewCts = new CancellationTokenSource();
-
-            outputPanel.Visible = false;
-            featurePanel.SuspendLayout();
-            DisposeFeatureControls();
-            ImageCache.ClearSplashCache();
-            build(featurePanel);
-            featurePanel.ResumeLayout();
-            featurePanel.Visible = true;
-
-            // The loot process button only acts on a loaded loot category.
-            currentCategory = LootCategory.None;
-            currentCategoryKey = null;
-            FillProcessOptions();
-        }
-
-        private void DisposeFeatureControls()
-        {
-            // Controls.Clear() alone leaks window handles. The controls are
-            // disposed, but never the images they show: those belong to ImageCache.
-            while (featurePanel.Controls.Count > 0)
-            {
-                var control = featurePanel.Controls[0];
-                featurePanel.Controls.RemoveAt(0);
-                control.Dispose();
-            }
-        }
-
         private Label MakeHeading(string text)
         {
             return new Label
@@ -121,11 +66,6 @@ namespace PoroTool
             { "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER" };
         private static readonly string[] ChatRankDivisions = { "I", "II", "III", "IV", "NA" };
         private static readonly string[] ApexTiers = { "MASTER", "GRANDMASTER", "CHALLENGER" };
-
-        private void chatRankButton_Click(object sender, EventArgs e)
-        {
-            ShowFeatureView(BuildChatRankView);
-        }
 
         private void BuildChatRankView(Panel panel)
         {
@@ -223,11 +163,6 @@ namespace PoroTool
 
         // ---------- Chat status ----------
 
-        private void statusButton_Click(object sender, EventArgs e)
-        {
-            ShowFeatureView(BuildStatusView);
-        }
-
         private void BuildStatusView(Panel panel)
         {
             var layout = new FlowLayoutPanel
@@ -296,12 +231,13 @@ namespace PoroTool
             }
         }
 
-        // ---------- API console ----------
+        // ---------- Profile ----------
 
-        private void customApiButton_Click(object sender, EventArgs e)
+        private void BuildProfileView(Panel panel)
         {
-            ShowFeatureView(BuildApiConsoleView);
         }
+
+        // ---------- API console ----------
 
         private void BuildApiConsoleView(Panel panel)
         {

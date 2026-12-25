@@ -1,41 +1,100 @@
-﻿using System.Drawing;
+﻿using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace PoroTool
 {
     /// <summary>
-    /// The app's light palette and the styling applied to controls.
-    /// Colors come from the poro itself: white fur, warm horn browns,
-    /// pink tongue as the accent. Kept in one place so the Designer
-    /// file stays layout-only.
+    /// The app's dark palette, type scale and the styling applied to controls.
+    /// Slate blues in the spirit of an in-client overlay, with the poro's pink
+    /// tongue as the accent. Every colour a view uses comes from here - no raw
+    /// hex values in the views - so text keeps at least 4.5:1 contrast on the
+    /// surface it sits on.
     /// </summary>
     static class Theme
     {
-        public static readonly Color Sidebar = ColorTranslator.FromHtml("#F1EBE1");
-        public static readonly Color Canvas = ColorTranslator.FromHtml("#FAF7F2");
-        public static readonly Color Surface = ColorTranslator.FromHtml("#FFFFFF");
-        public static readonly Color SurfaceHover = ColorTranslator.FromHtml("#F7F1E7");
-        public static readonly Color SurfacePressed = ColorTranslator.FromHtml("#EBE2D3");
-        public static readonly Color Hairline = ColorTranslator.FromHtml("#D9CDBB");
-        public static readonly Color TextPrimary = ColorTranslator.FromHtml("#40342A");
-        public static readonly Color TextMuted = ColorTranslator.FromHtml("#94836E");
-        public static readonly Color Pink = ColorTranslator.FromHtml("#C75B8B");
-        public static readonly Color Success = ColorTranslator.FromHtml("#3E8E58");
-        public static readonly Color Error = ColorTranslator.FromHtml("#C44F3F");
+        // Surfaces, darkest to lightest.
+        public static readonly Color Sidebar = ColorTranslator.FromHtml("#171926");        // header and status bar
+        public static readonly Color Canvas = ColorTranslator.FromHtml("#1E2131");         // behind the cards
+        public static readonly Color Surface = ColorTranslator.FromHtml("#2A2E43");        // cards, inputs
+        public static readonly Color SurfaceAlt = ColorTranslator.FromHtml("#242839");     // a block inside a card
+        public static readonly Color SurfaceHover = ColorTranslator.FromHtml("#343A54");
+        public static readonly Color SurfacePressed = ColorTranslator.FromHtml("#3F4666");
+        public static readonly Color Hairline = ColorTranslator.FromHtml("#3D4360");
+
+        public static readonly Color TextPrimary = ColorTranslator.FromHtml("#E8EBF7");
+        public static readonly Color TextMuted = ColorTranslator.FromHtml("#A3ADCB");
+
+        public static readonly Color Pink = ColorTranslator.FromHtml("#F48FB8");           // accent: active tab, primary action, focus
+        public static readonly Color OnPink = ColorTranslator.FromHtml("#2A1220");         // text on a pink fill
+        public static readonly Color Success = ColorTranslator.FromHtml("#74D69A");        // wins, good
+        public static readonly Color Error = ColorTranslator.FromHtml("#FF8A80");          // losses, bad
+        public static readonly Color Warning = ColorTranslator.FromHtml("#F0C368");        // tags, LP
+        public static readonly Color Info = ColorTranslator.FromHtml("#8FB4FF");
+        // Row tints behind a won / lost game (dark enough for TextPrimary on top).
+        public static readonly Color WinTint = ColorTranslator.FromHtml("#24403A");
+        public static readonly Color LossTint = ColorTranslator.FromHtml("#472E3A");
 
         // Official brand colors for the social link buttons.
         public static readonly Color DiscordBrand = ColorTranslator.FromHtml("#5865F2");
         public static readonly Color DiscordBrandHover = ColorTranslator.FromHtml("#6D78F4");
-        public static readonly Color GitHubBrand = ColorTranslator.FromHtml("#24292E");
-        public static readonly Color GitHubBrandHover = ColorTranslator.FromHtml("#3A4046");
+        public static readonly Color GitHubBrand = ColorTranslator.FromHtml("#3A4046");
+        public static readonly Color GitHubBrandHover = ColorTranslator.FromHtml("#4B525A");
+
+        // Spacing scale (dense, 4 px based).
+        public const int Space1 = 4;
+        public const int Space2 = 8;
+        public const int Space3 = 12;
+        public const int Space4 = 16;
+        public const int Radius = 6;
+
+        // Motion: durations in ms. Leaving is quicker than arriving.
+        public const int MotionFast = 120;     // hover, press
+        public const int MotionBase = 200;     // toggle, tab indicator
+        public const int MotionEnter = 280;    // cards arriving
+        public const int MotionStagger = 45;   // delay between neighbouring cards
 
         public static readonly Font ButtonFont = new Font("Segoe UI", 9.75f);
         public static readonly Font PrimaryButtonFont = new Font("Segoe UI Semibold", 10f);
+        public static readonly Font TabFont = new Font("Segoe UI Semibold", 9.75f);
+        public static readonly Font TitleFont = new Font("Segoe UI Semibold", 12f);
         public static readonly Font SectionFont = new Font("Segoe UI Semibold", 8.25f);
         public static readonly Font StatusFont = new Font("Segoe UI", 9f);
         public static readonly Font RowFont = new Font("Segoe UI", 9.75f);
         public static readonly Font RowHeaderFont = new Font("Segoe UI Semibold", 9.75f);
+        public static readonly Font CardNameFont = new Font("Segoe UI Semibold", 10f);
+        public static readonly Font CardFont = new Font("Segoe UI", 8.75f);
+        public static readonly Font CardStrongFont = new Font("Segoe UI Semibold", 8.75f);
         public static readonly Font MonoFont = new Font("Consolas", 9.75f);
+
+        /// <summary>The colour a rank tier ("GOLD", "Emerald", ...) is written in.</summary>
+        public static Color TierColor(string tier)
+        {
+            switch ((tier ?? "").ToUpperInvariant())
+            {
+                case "IRON": return ColorTranslator.FromHtml("#A79C99");
+                case "BRONZE": return ColorTranslator.FromHtml("#D39A73");
+                case "SILVER": return ColorTranslator.FromHtml("#BCC8D4");
+                case "GOLD": return ColorTranslator.FromHtml("#EBC46B");
+                case "PLATINUM": return ColorTranslator.FromHtml("#6FD3C7");
+                case "EMERALD": return ColorTranslator.FromHtml("#5FD78F");
+                case "DIAMOND": return ColorTranslator.FromHtml("#94B1FF");
+                case "MASTER": return ColorTranslator.FromHtml("#D79BF5");
+                case "GRANDMASTER": return ColorTranslator.FromHtml("#FF9288");
+                case "CHALLENGER": return ColorTranslator.FromHtml("#F6D98A");
+                default: return TextMuted;
+            }
+        }
+
+        /// <summary>Linear blend from a to b (t clamped to 0..1).</summary>
+        public static Color Mix(Color a, Color b, double t)
+        {
+            if (t <= 0) return a;
+            if (t >= 1) return b;
+            return Color.FromArgb((int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t),
+                                  (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
 
         public static void StyleButton(Button button)
         {
@@ -47,8 +106,8 @@ namespace PoroTool
             button.FlatAppearance.BorderColor = Hairline;
             button.FlatAppearance.MouseOverBackColor = SurfaceHover;
             button.FlatAppearance.MouseDownBackColor = SurfacePressed;
-            button.TextAlign = ContentAlignment.MiddleLeft;
-            button.Padding = new Padding(10, 0, 0, 0);
+            button.TextAlign = ContentAlignment.MiddleCenter;
+            button.Padding = Padding.Empty;
             button.Cursor = Cursors.Hand;
             button.UseVisualStyleBackColor = false;
         }
@@ -57,20 +116,33 @@ namespace PoroTool
         {
             StyleButton(button);
             button.Font = PrimaryButtonFont;
-            button.ForeColor = Pink;
+            button.BackColor = Pink;
+            button.ForeColor = OnPink;
             button.FlatAppearance.BorderColor = Pink;
-            button.TextAlign = ContentAlignment.MiddleCenter;
-            button.Padding = Padding.Empty;
+            button.FlatAppearance.MouseOverBackColor = Mix(Pink, Color.White, 0.18);
+            button.FlatAppearance.MouseDownBackColor = Mix(Pink, Color.Black, 0.12);
+        }
+
+        /// <summary>For actions that can't be taken back (unfriend, block, dodge).</summary>
+        public static void StyleDangerButton(Button button)
+        {
+            StyleButton(button);
+            button.Font = PrimaryButtonFont;
+            button.ForeColor = Error;
+            button.FlatAppearance.BorderColor = Error;
+            button.FlatAppearance.MouseOverBackColor = LossTint;
+            button.FlatAppearance.MouseDownBackColor = Mix(LossTint, Color.Black, 0.15);
         }
 
         public static void StyleTextButton(Button button)
         {
             button.FlatStyle = FlatStyle.Flat;
-            button.BackColor = Sidebar;
+            button.BackColor = Canvas;
             button.ForeColor = TextMuted;
             button.Font = SectionFont;
             button.FlatAppearance.BorderSize = 0;
-            button.FlatAppearance.MouseOverBackColor = SurfacePressed;
+            button.FlatAppearance.MouseOverBackColor = SurfaceHover;
+            button.FlatAppearance.MouseDownBackColor = SurfacePressed;
             button.Cursor = Cursors.Hand;
             button.UseVisualStyleBackColor = false;
         }
@@ -85,21 +157,22 @@ namespace PoroTool
             // Draw the dropdown items ourselves so they match the theme.
             combo.DrawMode = DrawMode.OwnerDrawFixed;
             combo.DrawItem += DrawComboBoxItem;
+            DarkScrollBars(combo, "DarkMode_CFD");
         }
 
         private static void DrawComboBoxItem(object sender, DrawItemEventArgs e)
         {
             var combo = (ComboBox)sender;
-            bool selected = (e.State & DrawItemState.Selected) != 0;
+            bool selected = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
 
-            using (var background = new SolidBrush(selected ? SurfaceHover : Surface))
+            using (var background = new SolidBrush(selected ? SurfacePressed : Surface))
                 e.Graphics.FillRectangle(background, e.Bounds);
 
             if (e.Index >= 0)
             {
                 string text = combo.GetItemText(combo.Items[e.Index]);
-                TextRenderer.DrawText(e.Graphics, text, combo.Font, e.Bounds, TextPrimary,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(e.Graphics, text, combo.Font, e.Bounds, combo.Enabled ? TextPrimary : TextMuted,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
         }
 
@@ -109,6 +182,7 @@ namespace PoroTool
             numeric.BackColor = Surface;
             numeric.ForeColor = TextPrimary;
             numeric.BorderStyle = BorderStyle.FixedSingle;
+            foreach (Control part in numeric.Controls) DarkScrollBars(part, "DarkMode_Explorer");
         }
 
         public static void StyleSocialButton(Button button, Color brand, Color brandHover, Image icon)
@@ -118,13 +192,12 @@ namespace PoroTool
             button.ForeColor = Color.White;
             button.Font = ButtonFont;
             button.FlatAppearance.BorderSize = 0;
+            button.FlatAppearance.BorderColor = brand;
             button.FlatAppearance.MouseOverBackColor = brandHover;
             button.FlatAppearance.MouseDownBackColor = brand;
             button.Image = icon;
             button.TextImageRelation = TextImageRelation.ImageBeforeText;
-            button.ImageAlign = ContentAlignment.MiddleLeft;
-            button.TextAlign = ContentAlignment.MiddleRight;
-            button.Padding = new Padding(8, 0, 8, 0);
+            button.TextAlign = ContentAlignment.MiddleCenter;
             button.Cursor = Cursors.Hand;
             button.UseVisualStyleBackColor = false;
         }
@@ -135,25 +208,118 @@ namespace PoroTool
             textBox.BackColor = Surface;
             textBox.ForeColor = TextPrimary;
             textBox.BorderStyle = BorderStyle.FixedSingle;
+            DarkScrollBars(textBox, "DarkMode_Explorer");
         }
 
         public static void StyleCheckBox(CheckBox checkBox)
         {
             checkBox.Font = RowFont;
             checkBox.ForeColor = TextPrimary;
-            checkBox.BackColor = Canvas;
+            checkBox.BackColor = Color.Transparent;
             checkBox.FlatStyle = FlatStyle.Flat;
             checkBox.FlatAppearance.BorderColor = Hairline;
             checkBox.AutoSize = true;
             checkBox.Cursor = Cursors.Hand;
         }
 
+        public static void StyleListBox(ListBox listBox)
+        {
+            listBox.Font = RowFont;
+            listBox.BackColor = SurfaceAlt;
+            listBox.ForeColor = TextPrimary;
+            listBox.BorderStyle = BorderStyle.FixedSingle;
+            DarkScrollBars(listBox, "DarkMode_Explorer");
+        }
+
+        /// <summary>
+        /// Dark list with dark column headers. The headers are drawn here (the
+        /// system ones stay white); the rows keep their normal drawing.
+        /// </summary>
         public static void StyleListView(ListView listView)
         {
             listView.Font = RowFont;
-            listView.BackColor = Surface;
+            listView.BackColor = SurfaceAlt;
             listView.ForeColor = TextPrimary;
-            listView.BorderStyle = BorderStyle.FixedSingle;
+            listView.BorderStyle = BorderStyle.None;
+            DarkScrollBars(listView, "DarkMode_Explorer");
+            SetDoubleBuffered(listView);
+
+            listView.OwnerDraw = true;
+            listView.DrawItem += (s, e) => e.DrawDefault = true;
+            listView.DrawSubItem += (s, e) => e.DrawDefault = true;
+            listView.DrawColumnHeader += (s, e) =>
+            {
+                using (var background = new SolidBrush(Surface)) e.Graphics.FillRectangle(background, e.Bounds);
+                using (var line = new Pen(Hairline))
+                {
+                    e.Graphics.DrawLine(line, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                    e.Graphics.DrawLine(line, e.Bounds.Right - 1, e.Bounds.Top + 5, e.Bounds.Right - 1, e.Bounds.Bottom - 6);
+                }
+                var text = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 8), e.Bounds.Height);
+                TextRenderer.DrawText(e.Graphics, e.Header.Text, SectionFont, text, TextMuted,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+            // The last column takes the rest of the width, so no white strip is
+            // left where the header has no column.
+            listView.Resize += (s, e) => StretchLastColumn(listView);
+            listView.HandleCreated += (s, e) => StretchLastColumn(listView);
+        }
+
+        private static void StretchLastColumn(ListView listView)
+        {
+            int count = listView.Columns.Count;
+            if (count == 0 || !listView.IsHandleCreated) return;
+            int used = 0;
+            for (int i = 0; i < count - 1; i++) used += listView.Columns[i].Width;
+            int rest = listView.ClientSize.Width - used;
+            if (rest > 60 && listView.Columns[count - 1].Width != rest) listView.Columns[count - 1].Width = rest;
+        }
+
+        // ---------- Dark system parts ----------
+
+        /// <summary>Dark scroll bars and drop-down arrows where Windows has them (1809+); a no-op elsewhere.</summary>
+        public static void DarkScrollBars(Control control, string themeName = "DarkMode_Explorer")
+        {
+            void Apply()
+            {
+                try { NativeMethods.SetWindowTheme(control.Handle, themeName, null); } catch { }
+            }
+            if (control.IsHandleCreated) Apply();
+            control.HandleCreated += (s, e) => Apply();
+        }
+
+        /// <summary>Dark window title bar (Windows 10 20H1+); a no-op elsewhere.</summary>
+        public static void DarkTitleBar(Form form)
+        {
+            void Apply()
+            {
+                try
+                {
+                    int on = 1;
+                    // 20 is the documented attribute; 19 is what builds before 20H1 used.
+                    if (NativeMethods.DwmSetWindowAttribute(form.Handle, 20, ref on, sizeof(int)) != 0)
+                        NativeMethods.DwmSetWindowAttribute(form.Handle, 19, ref on, sizeof(int));
+                }
+                catch { }
+            }
+            if (form.IsHandleCreated) Apply();
+            form.HandleCreated += (s, e) => Apply();
+        }
+
+        /// <summary>Turns on double buffering for controls that keep it protected (lists, panels).</summary>
+        public static void SetDoubleBuffered(Control control)
+        {
+            typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                           ?.SetValue(control, true, null);
+        }
+
+        private static class NativeMethods
+        {
+            [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+            public static extern int SetWindowTheme(IntPtr hWnd, string subAppName, string subIdList);
+
+            [DllImport("dwmapi.dll")]
+            public static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
         }
     }
 }

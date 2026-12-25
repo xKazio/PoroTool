@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Net;
 using System.Threading;
@@ -10,8 +10,8 @@ namespace PoroTool
     {
         // One Poro Tool per Windows user: two copies would both auto-accept,
         // pick, dodge and fight over the Discord status.
-        private const string InstanceMutexName = @"Local\PoroTool.Instance";
-        private const string ShowEventName = @"Local\PoroTool.Show";
+        private static readonly string InstanceMutexName = @"Local\PoroTool.Instance" + DevMode.Profile;
+        private static readonly string ShowEventName = @"Local\PoroTool.Show" + DevMode.Profile;
 
         [STAThread]
         static void Main(string[] args)

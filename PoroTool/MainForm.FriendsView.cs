@@ -31,11 +31,6 @@ namespace PoroTool
             public bool Selected;
         }
 
-        private void friendsCleanupButton_Click(object sender, EventArgs e)
-        {
-            ShowFeatureView(BuildFriendsView);
-        }
-
         private void BuildFriendsView(Panel panel)
         {
             var token = viewCts.Token;
