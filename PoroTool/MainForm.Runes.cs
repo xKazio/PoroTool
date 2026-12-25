@@ -27,22 +27,8 @@ namespace PoroTool
         {
             if (!(session.TryGetValue("myTeam", out var tv) && tv is JsonArray team)) return;
 
-            long championId = 0;
-            string position = "";
-            foreach (var memberValue in team)
-            {
-                if (!(memberValue is JsonObject member) || LongOf(member, "cellId") != myCell) continue;
-                championId = LongOf(member, "championId");
-                // Before locking in, the hovered champion - runes are ready
-                // by the time the pick is locked.
-                if (championId <= 0) championId = LongOf(member, "championPickIntent");
-                position = StringOf(member, "assignedPosition");
-            }
+            var (championId, position) = LocalPick(team, myCell);
             if (championId <= 0) return;
-
-            // Blind pick has no assigned role: use the queued primary role,
-            // or (fill) the champion's most played one.
-            if (string.IsNullOrEmpty(position) && liveSettings.RoleFirst != "FILL") position = liveSettings.RoleFirst;
 
             string key = championId + ":" + position.ToUpperInvariant();
             lock (runesLock)
@@ -82,6 +68,27 @@ namespace PoroTool
             });
         }
 
+        /// <summary>The local player's champion (0 = none yet) and role in a champ-select team.</summary>
+        private (long ChampionId, string Position) LocalPick(JsonArray team, long myCell)
+        {
+            long championId = 0;
+            string position = "";
+            foreach (var memberValue in team)
+            {
+                if (!(memberValue is JsonObject member) || LongOf(member, "cellId") != myCell) continue;
+                championId = LongOf(member, "championId");
+                // Before locking in, the hovered champion - runes are ready
+                // by the time the pick is locked.
+                if (championId <= 0) championId = LongOf(member, "championPickIntent");
+                position = StringOf(member, "assignedPosition");
+            }
+
+            // Blind pick has no assigned role: use the queued primary role,
+            // or (fill) the champion's most played one.
+            if (string.IsNullOrEmpty(position) && liveSettings.RoleFirst != "FILL") position = liveSettings.RoleFirst;
+            return (championId, position);
+        }
+
         /// <summary>Forgets the last import, so the next champ select starts fresh.</summary>
         private void ResetAutoRunes()
         {
@@ -98,14 +105,28 @@ namespace PoroTool
                 return true;   // retrying won't help
             }
 
-            var perkIds = await OrderPerksAsync(page);
-            if (perkIds == null)
+            string problem = await WriteRunePageAsync(page, name);
+            if (problem.Length > 0)
             {
-                SetStatusSafe("Auto runes: could not read the rune trees from the client.", StatusKind.Error);
+                SetStatusSafe("Auto runes failed (" + problem + ").", StatusKind.Error);
                 return false;
             }
 
-            string pageName = RunePagePrefix + ": " + name + " " + UggRunes.RoleLabel(page.Role);
+            SetStatusSafe("Runes set from u.gg: " + name + " " + UggRunes.RoleLabel(page.Role) +
+                          " (patch " + page.Patch + ", " + page.Matches.ToString("N0") + " games).", StatusKind.Success);
+            return true;
+        }
+
+        /// <summary>
+        /// Writes a rune page into the client, for the auto import and the
+        /// export button. Returns what went wrong, "" when it worked.
+        /// </summary>
+        private async Task<string> WriteRunePageAsync(UggRunes.RunePage page, string championName)
+        {
+            var perkIds = await OrderPerksAsync(page);
+            if (perkIds == null) return "could not read the rune trees from the client";
+
+            string pageName = RunePagePrefix + ": " + championName + " " + UggRunes.RoleLabel(page.Role);
             var body = new JsonObject
             {
                 ["name"] = pageName,
@@ -138,18 +159,10 @@ namespace PoroTool
             {
                 (status, content) = await league.Request("POST", "/lol-perks/v1/pages", SimpleJson.SerializeObject(body));
             }
-            Log.Write("auto runes: '" + pageName + "' -> page " + targetId + " " + string.Join(",", perkIds) +
+            Log.Write("runes: '" + pageName + "' -> page " + targetId + " " + string.Join(",", perkIds) +
                       " -> HTTP " + status + " " + Log.Snippet(content));
 
-            if (status >= 200 && status < 300)
-            {
-                SetStatusSafe("Runes set from u.gg: " + name + " " + UggRunes.RoleLabel(page.Role) +
-                              " (patch " + page.Patch + ", " + page.Matches.ToString("N0") + " games).", StatusKind.Success);
-                return true;
-            }
-
-            SetStatusSafe("Auto runes failed (HTTP " + status + ErrorDetail(content) + ").", StatusKind.Error);
-            return false;
+            return status >= 200 && status < 300 ? "" : "HTTP " + status + ErrorDetail(content);
         }
 
         /// <summary>
