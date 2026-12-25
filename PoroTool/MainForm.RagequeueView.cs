@@ -620,7 +620,7 @@ namespace PoroTool
             if (!EnsureConnected()) return;
             if (liveSettings.MentalMode && queue.Id == SoloQueueId)
             {
-                SetStatus("MENTAL mode is on - no Solo/Duo for you. Untick it here to play ranked again.", StatusKind.Info);
+                SetStatus("MENTAL mode is on - no Solo/Duo for you. Turn it off here to play ranked again.", StatusKind.Info);
                 return;
             }
 
@@ -655,7 +655,7 @@ namespace PoroTool
 
                 ragequeueArmedAt = Environment.TickCount;
                 ragequeueActive = true;
-                SetStatus("Ragequeue armed: in the " + queue.Label + " queue. Ready check will be accepted instantly.", StatusKind.Success);
+                SetStatusSafe("Ragequeue armed: in the " + queue.Label + " queue. Ready check will be accepted instantly.", StatusKind.Success);
             }
             catch (Exception ex)
             {
@@ -928,15 +928,15 @@ namespace PoroTool
         /// </summary>
         private sealed class RagequeueColumns : CardRow
         {
-            protected override void OnLayout(LayoutEventArgs e)
+            protected override void Place(LayoutEventArgs e)
             {
                 // The scroll bar takes its width away while the cards are being
                 // placed; place them again or they would reach under it.
                 for (int pass = 0; pass < 3; pass++)
-                    if (Place(e) == ClientSize.Width - Padding.Horizontal) return;
+                    if (PlaceOnce(e) == ClientSize.Width - Padding.Horizontal) return;
             }
 
-            private int Place(LayoutEventArgs e)
+            private int PlaceOnce(LayoutEventArgs e)
             {
                 const int gap = Theme.Space3;
                 int width = ClientSize.Width - Padding.Horizontal;
@@ -946,7 +946,7 @@ namespace PoroTool
                     if (control is StackCard card) needed = Math.Max(needed, card.HeightFor(each));
                 bool fits = columns == Controls.Count && needed <= ClientSize.Height - Padding.Vertical;
                 RowHeight = fits ? 0 : needed;
-                base.OnLayout(e);
+                base.Place(e);
                 return width;
             }
         }

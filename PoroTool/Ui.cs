@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -64,6 +66,36 @@ namespace PoroTool
                 g.DrawLines(pen, new[] { new PointF(cx + 3 * s, cy - 5), new PointF(cx - 3 * s, cy), new PointF(cx + 3 * s, cy + 5) });
             g.SmoothingMode = old;
         }
+    }
+
+    /// <summary>
+    /// Stops a control and everything on it from painting while many of its
+    /// children move, then paints once. Without it Windows copies pixels for
+    /// every single move and combo boxes redraw themselves on every step.
+    /// </summary>
+    static class Repaint
+    {
+        public static void Once(Control control, Action change)
+        {
+            // Off means "not visible" to Windows, and on means visible again - so only for windows that are.
+            bool hold = control.IsHandleCreated && control.Visible;
+            if (hold) SendMessage(control.Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);   // WM_SETREDRAW
+            try { change(); }
+            finally
+            {
+                if (hold)
+                {
+                    SendMessage(control.Handle, 0x000B, (IntPtr)1, IntPtr.Zero);
+                    RedrawWindow(control.Handle, IntPtr.Zero, IntPtr.Zero, 0x0485);   // everything on it, with scroll bars
+                }
+            }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool RedrawWindow(IntPtr window, IntPtr area, IntPtr region, uint flags);
     }
 
     /// <summary>
@@ -183,6 +215,7 @@ namespace PoroTool
         private const int TrackWidth = 34, TrackHeight = 18, TextGap = 9;
         private readonly AnimatedValue position;
         private readonly AnimatedValue hover;
+        private Size textSize;      // measured once: a layout asks for the preferred size many times over
 
         public ToggleSwitch()
         {
@@ -203,10 +236,14 @@ namespace PoroTool
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover.To(1); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover.To(0); }
 
+        protected override void OnTextChanged(EventArgs e) { textSize = Size.Empty; base.OnTextChanged(e); }
+        protected override void OnFontChanged(EventArgs e) { textSize = Size.Empty; base.OnFontChanged(e); }
+
         public override Size GetPreferredSize(Size proposed)
         {
-            return new Size(TrackWidth + (Text.Length > 0 ? TextGap + Draw.TextWidth(DisplayText, Font) + 4 : 2) + Padding.Horizontal,
-                            Math.Max(TrackHeight + 4, Font.Height + 4) + Padding.Vertical);
+            if (textSize.IsEmpty) textSize = new Size(Draw.TextWidth(DisplayText, Font), Font.Height);
+            return new Size(TrackWidth + (Text.Length > 0 ? TextGap + textSize.Width + 4 : 2) + Padding.Horizontal,
+                            Math.Max(TrackHeight + 4, textSize.Height + 4) + Padding.Vertical);
         }
 
         // The existing labels escape "&" for the mnemonic the stock control draws.
@@ -246,6 +283,14 @@ namespace PoroTool
     class PoroComboBox : ComboBox
     {
         private bool hot;
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            // The items reach Windows one by one, over a millisecond each while its list may redraw.
+            BeginUpdate();
+            base.OnHandleCreated(e);
+            EndUpdate();
+        }
 
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; Invalidate(); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot = false; Invalidate(); }
@@ -343,7 +388,68 @@ namespace PoroTool
             AutoScroll = true;
         }
 
+        // While the window's edge is dragged, placing the cards for every pixel
+        // would hold the edge back. They follow in steps instead: at most a
+        // fifth of the time goes into them, and the end of the drag gets the last word.
+        private Form dragged;
+        private bool dragging;
+        private System.Windows.Forms.Timer catchUp;
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private double nextPlace;
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (dragged != null || (dragged = FindForm()) == null) return;
+            dragged.ResizeBegin += DragBegin;
+            dragged.ResizeEnd += DragEnd;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                catchUp?.Dispose();
+                if (dragged != null) { dragged.ResizeBegin -= DragBegin; dragged.ResizeEnd -= DragEnd; }
+            }
+            base.Dispose(disposing);
+        }
+
+        private void DragBegin(object sender, EventArgs e) => dragging = true;
+
+        private void DragEnd(object sender, EventArgs e)
+        {
+            dragging = false;
+            if (catchUp?.Enabled == true) CatchUp();
+        }
+
+        private void CatchUp()
+        {
+            catchUp.Stop();
+            nextPlace = 0;
+            PerformLayout();
+        }
+
         protected override void OnLayout(LayoutEventArgs e)
+        {
+            double start = clock.Elapsed.TotalMilliseconds;
+            if (dragging && start < nextPlace)
+            {
+                if (catchUp == null)
+                {
+                    catchUp = new System.Windows.Forms.Timer { Interval = 60 };
+                    catchUp.Tick += (s, args) => CatchUp();
+                }
+                catchUp.Start();
+                return;
+            }
+            catchUp?.Stop();
+            Repaint.Once(this, () => Place(e));
+            double end = clock.Elapsed.TotalMilliseconds;
+            nextPlace = end + (end - start) * 4;
+        }
+
+        protected virtual void Place(LayoutEventArgs e)
         {
             int count = Controls.Count;
             if (count > 0 && ClientSize.Width > 0)

@@ -77,6 +77,8 @@ namespace PoroTool
 
             // ----- helpers -----
 
+            string Friends(int count) => count + (count == 1 ? " friend" : " friends");
+
             void UpdateCounts()
             {
                 int selected = rows.Count(r => r.Selected);
@@ -120,7 +122,8 @@ namespace PoroTool
                 {
                     if (!(await league.Get("/lol-chat/v1/friends") is JsonArray friends))
                     {
-                        if (!table.IsDisposed) table.Message = "Couldn't read the friends list.";
+                        if (table.IsDisposed) return;
+                        table.Message = "Couldn't read the friends list.";
                         SetStatus("Could not read the friends list.", StatusKind.Error);
                         return;
                     }
@@ -156,7 +159,7 @@ namespace PoroTool
                     bool first = rows.Count == 0;
                     rows = loaded;
                     FillList(first ? Refill.Arrive : Refill.KeepPlace);
-                    SetStatus(rows.Count + " friends loaded.", StatusKind.Success);
+                    SetStatus(Friends(rows.Count) + " loaded.", StatusKind.Success);
                 }
                 catch (Exception ex)
                 {
@@ -175,12 +178,12 @@ namespace PoroTool
 
                 string names = string.Join("\n", targets.Take(12).Select(t => "•  " + t.Display));
                 if (targets.Count > 12) names += "\n…and " + (targets.Count - 12) + " more";
-                string title = block ? "Block friends" : "Unfriend";
                 string question = (block
-                    ? "Block " + targets.Count + " friend(s)? They are also removed from your friends list."
-                    : "Remove " + targets.Count + " friend(s) from your friends list?")
+                    ? "Block " + Friends(targets.Count) + "? They are also removed from your friends list."
+                    : "Remove " + Friends(targets.Count) + " from your friends list?")
                     + "\n\n" + names + "\n\nThis cannot be undone from Poro Tool.";
-                if (MessageBox.Show(this, question, title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                if (!DarkDialog.Confirm(this, block ? "Block friends" : "Unfriend", question,
+                                        (block ? "Block " : "Unfriend ") + targets.Count, danger: true))
                     return;
 
                 SetBusy(true);
@@ -238,8 +241,8 @@ namespace PoroTool
 
                 string verb = block ? "Blocked " : "Removed ";
                 SetStatus(failed == 0
-                    ? verb + done + " friend(s)."
-                    : verb + done + " friend(s), " + failed + " failed.", failed == 0 ? StatusKind.Success : StatusKind.Error);
+                    ? verb + Friends(done) + "."
+                    : verb + Friends(done) + ", " + failed + " failed.", failed == 0 ? StatusKind.Success : StatusKind.Error);
 
                 if (!token.IsCancellationRequested && !table.IsDisposed)
                     await LoadFriendsAsync();

@@ -7,8 +7,8 @@ namespace PoroTool
 {
     /// <summary>
     /// Update notifications: checks GitHub shortly after start and then every
-    /// few hours. When a newer release is out it says so once, and OK opens
-    /// the latest release page. A link in the status bar stays up afterwards.
+    /// few hours. When a newer release is out it says so once and offers to
+    /// open the latest release page. A link in the status bar stays up afterwards.
     /// </summary>
     public partial class MainForm
     {
@@ -76,11 +76,10 @@ namespace PoroTool
                     return true;
                 }
 
-                var answer = MessageBox.Show(this,
-                    "A new version of Poro Tool is out: " + release.Name + " (you have " + UpdateChecker.CurrentVersion + ").\n\n" +
-                    "Click OK to open the download page on GitHub.",
-                    "Poro Tool update", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
-                if (answer == DialogResult.OK) OpenLatestRelease();
+                if (DarkDialog.Confirm(this, "Poro Tool update",
+                                       "A new version of Poro Tool is out: " + release.Name + " (you have " + UpdateChecker.CurrentVersion + ").",
+                                       "Open download page"))
+                    OpenLatestRelease();
                 return true;
             }
             catch (Exception ex)

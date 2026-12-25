@@ -74,13 +74,15 @@ namespace PoroTool
         /// <summary>Fills a view with cards side by side; all as high as the tallest needs to be.</summary>
         private static void ShowCards(Panel panel, params Card[] cards)
         {
-            var row = new CardRow { MinColumnWidth = 320, RowHeight = 322 };
-            // Laid out once it has its real size: a pass at the initial 200 px
-            // would bring up a scroll bar and its width would stay reserved.
+            // Three columns still fit in a 1000 px window.
+            // Sized up front and laid out before there are window handles: moving
+            // real windows about is what takes the time. (Not at the initial 200 px:
+            // that would bring up a scroll bar and its width would stay reserved.)
+            var row = new CardRow { MinColumnWidth = 300, RowHeight = 322, Size = panel.DisplayRectangle.Size };
             row.SuspendLayout();
             row.Controls.AddRange(cards);
+            row.ResumeLayout(true);
             panel.Controls.Add(row);
-            row.ResumeLayout(false);
 
             // The same when growing the window makes the scroll bar go away.
             bool relayout = false;
@@ -338,25 +340,26 @@ namespace PoroTool
 
             var tierBox = new PoroComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
             Theme.StyleComboBox(tierBox);
-            tierBox.Items.AddRange(ChatRankTiers);
-            tierBox.SelectedIndex = Array.IndexOf(ChatRankTiers, "CHALLENGER");
+            foreach (string tier in ChatRankTiers) tierBox.Items.Add(new Choice(Capitalize(tier), tier));
+            SelectChoice(tierBox, "CHALLENGER");
 
             var divisionBox = new PoroComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0) };
             Theme.StyleComboBox(divisionBox);
-            divisionBox.Items.AddRange(ChatRankDivisions);
-            divisionBox.SelectedIndex = Array.IndexOf(ChatRankDivisions, "NA");
+            foreach (string division in ChatRankDivisions) divisionBox.Items.Add(new Choice(division == "NA" ? "None" : division, division));
+            SelectChoice(divisionBox, "NA");
 
             var preview = new RankPreview(viewCts.Token);
-            void ShowPreview() => preview.SetRank((string)tierBox.SelectedItem, (string)divisionBox.SelectedItem);
-            ShowPreview();
-
-            // Apex tiers have no division in the client.
-            tierBox.SelectedIndexChanged += (s, e) =>
+            string Chosen(ComboBox box) => ((Choice)box.SelectedItem).Value;
+            void ShowPreview()
             {
-                if (Array.IndexOf(ApexTiers, (string)tierBox.SelectedItem) >= 0)
-                    divisionBox.SelectedIndex = Array.IndexOf(ChatRankDivisions, "NA");
-                ShowPreview();
-            };
+                // Apex tiers have no division in the client.
+                bool apex = Array.IndexOf(ApexTiers, Chosen(tierBox)) >= 0;
+                if (apex) SelectChoice(divisionBox, "NA");
+                divisionBox.Enabled = !apex;
+                preview.SetRank(Chosen(tierBox), Chosen(divisionBox));
+            }
+            ShowPreview();
+            tierBox.SelectedIndexChanged += (s, e) => ShowPreview();
             divisionBox.SelectedIndexChanged += (s, e) => ShowPreview();
 
             var setButton = new PoroButton { Text = "Set rank" };
@@ -369,9 +372,9 @@ namespace PoroTool
                 {
                     ["lol"] = new JsonObject
                     {
-                        ["rankedLeagueQueue"] = ((Choice)queueBox.SelectedItem).Value,
-                        ["rankedLeagueTier"] = (string)tierBox.SelectedItem,
-                        ["rankedLeagueDivision"] = (string)divisionBox.SelectedItem,
+                        ["rankedLeagueQueue"] = Chosen(queueBox),
+                        ["rankedLeagueTier"] = Chosen(tierBox),
+                        ["rankedLeagueDivision"] = Chosen(divisionBox),
                     }
                 };
 

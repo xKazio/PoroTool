@@ -68,19 +68,28 @@ namespace PoroTool
             var tab = tabs[index];
             bool switching = index != currentTab;
             currentTab = index;
-            tabStrip.Selected = index;
+
+            // What the last view said is about that view; messages from the automations stay.
+            if (switching && statusFromView) ShowConnectionStatus();
 
             ResetViewFields();
             viewCts?.Cancel();
             viewCts = new CancellationTokenSource();
 
-            featurePanel.SuspendLayout();
-            DisposeFeatureControls();
-            ImageCache.ClearSplashCache();
-            waitingForLeague = tab.NeedsLeague && !roster.KnowsSelf;
-            if (waitingForLeague) BuildWaitingView(featurePanel, tab.Title);
-            else tab.Build(featurePanel);
-            featurePanel.ResumeLayout(true);
+            Repaint.Once(featurePanel, () =>
+            {
+                featurePanel.SuspendLayout();
+                DisposeFeatureControls();
+                ImageCache.ClearSplashCache();
+                waitingForLeague = tab.NeedsLeague && !roster.KnowsSelf;
+                if (waitingForLeague) BuildWaitingView(featurePanel, tab.Title);
+                else tab.Build(featurePanel);
+                featurePanel.ResumeLayout(true);
+            });
+
+            // Only now: the underline would glide while the thread is still busy building, and arrive in one jump.
+            tabStrip.Selected = index;
+            tabStrip.Update();
 
             if (switching && (waitingForLeague || !tab.OwnEntrance)) ViewReveal.Play(featurePanel);
         }

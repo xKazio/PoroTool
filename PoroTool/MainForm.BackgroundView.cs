@@ -124,12 +124,18 @@ namespace PoroTool
             backgroundSearchTimer.Stop();
         }
 
-        private void SetBackgroundTiles(List<TileGrid.Tile> tiles, int minTileWidth, Size picture, Refill how)
+        private void SetBackgroundTiles(List<TileGrid.Tile> tiles, int minTileWidth, Size picture, Refill how, bool keepSplashes = false)
         {
             backgroundGrid.SetTiles(tiles, minTileWidth, picture, how);
             // Safe now: no tile shows an old splash any more and the grid
             // token is cancelled, so late loads won't touch freed images.
-            ImageCache.ClearSplashCache();
+            if (!keepSplashes) ImageCache.ClearSplashCache();
+        }
+
+        /// <summary>A tile that has its picture from the start when it is in memory, so a search doesn't blank what was on screen.</summary>
+        private static TileGrid.Tile MakeTile(string caption, Action clicked, Image picture)
+        {
+            return new TileGrid.Tile { Caption = caption, Tag = clicked, Image = picture, Cover = picture == null ? 1 : 0 };
         }
 
         private void ShowChampionGrid(string filter, Refill how)
@@ -153,10 +159,10 @@ namespace PoroTool
                     champion.Alias.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
 
                 var captured = champion;
-                var tile = new TileGrid.Tile { Caption = champion.Name, Tag = (Action)(() => OpenSkinGrid(captured)) };
+                string url = DataDragon.ChampionIconUrl(backgroundVersion, champion.Alias);
+                var tile = MakeTile(champion.Name, () => OpenSkinGrid(captured), ImageCache.PeekIcon(url, ChampionPicture, ChampionPicture));
                 tiles.Add(tile);
-                loads.Add(() => LoadTileImage(tile, DataDragon.ChampionIconUrl(backgroundVersion, captured.Alias),
-                                              ChampionPicture, ChampionPicture, splash: false, token));
+                if (tile.Image == null) loads.Add(() => LoadTileImage(tile, url, ChampionPicture, ChampionPicture, splash: false, token));
             }
 
             backgroundGrid.Message = "No champion matches the search.";
@@ -175,6 +181,7 @@ namespace PoroTool
         {
             int request = ++backgroundRequest;
             var grid = backgroundGrid;
+            bool sameChampion = champion == backgroundSelectedChampion;
             backgroundSelectedChampion = champion;
             ShowBackgroundTitle(champion);
 
@@ -213,14 +220,14 @@ namespace PoroTool
                 if (filter.Length > 0 && skin.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
 
                 var captured = skin;
-                var tile = new TileGrid.Tile { Caption = skin.Name, Tag = (Action)(() => SetProfileBackground(captured)) };
+                string url = DataDragon.SplashUrl(champion.Alias, skin.Num);
+                var tile = MakeTile(skin.Name, () => SetProfileBackground(captured), ImageCache.PeekSplash(url, SplashPicture.Width, SplashPicture.Height));
                 tiles.Add(tile);
-                loads.Add(() => LoadTileImage(tile, DataDragon.SplashUrl(champion.Alias, captured.Num),
-                                              SplashPicture.Width, SplashPicture.Height, splash: true, token));
+                if (tile.Image == null) loads.Add(() => LoadTileImage(tile, url, SplashPicture.Width, SplashPicture.Height, splash: true, token));
             }
 
             grid.Message = "No skin matches the search.";
-            SetBackgroundTiles(tiles, 230, SplashPicture, how);
+            SetBackgroundTiles(tiles, 230, SplashPicture, how, sameChampion);
 
             foreach (var load in loads) load();
         }

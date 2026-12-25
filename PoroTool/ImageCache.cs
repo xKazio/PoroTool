@@ -23,6 +23,8 @@ namespace PoroTool
     {
         private static readonly HttpClient http = new HttpClient();
         private static readonly SemaphoreSlim gate = new SemaphoreSlim(16);
+        // Many downloads at once are fine, but scaling a dozen splashes at once starves the window's own painting.
+        private static readonly SemaphoreSlim scaling = new SemaphoreSlim(1);
         private static readonly object sync = new object();
 
         private static readonly Dictionary<string, Image> icons = new Dictionary<string, Image>();
@@ -66,6 +68,12 @@ namespace PoroTool
         public static Image PeekIcon(string url, int width, int height, bool trim = false)
         {
             lock (sync) return icons.TryGetValue(KeyOf(url, width, height, trim), out var image) ? image : null;
+        }
+
+        /// <summary>The same for a splash.</summary>
+        public static Image PeekSplash(string url, int width, int height)
+        {
+            lock (sync) return splashes.TryGetValue(KeyOf(url, width, height, false), out var image) ? image : null;
         }
 
         private static string KeyOf(string url, int width, int height, bool trim)
@@ -119,12 +127,20 @@ namespace PoroTool
                 }
 
                 byte[] bytes = await http.GetByteArrayAsync(url).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
 
-                Image thumbnail = MakeThumbnail(bytes, width, height, trim);
-                // Persist before sharing the bitmap: at this point no control
-                // references it, so Save() can read it without a threading race.
-                if (diskPath != null) SaveToDisk(diskPath, thumbnail);
+                Image thumbnail;
+                await scaling.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    thumbnail = MakeThumbnail(bytes, width, height, trim);
+                    // Persist before sharing the bitmap: at this point no control
+                    // references it, so Save() can read it without a threading race.
+                    if (diskPath != null) SaveToDisk(diskPath, thumbnail);
+                }
+                finally
+                {
+                    scaling.Release();
+                }
 
                 lock (sync)
                 {

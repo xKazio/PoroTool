@@ -61,26 +61,38 @@ namespace PoroTool
             InitTray();
             InitDiscord();
             InitUpdates();
-            SetStatus("Waiting for the League client...");
+            ShowConnectionStatus();
             ShowTab(DevMode.StartTab.Length > 0 ? DevMode.StartTab : "Live");
         }
 
+        private bool statusFromView;     // the message is about the open tab and goes when another one opens
+
+        private void ShowConnectionStatus()
+        {
+            if (league.IsConnected) SetStatus("Connected to the League client.", StatusKind.Success);
+            else SetStatus("Waiting for the League client...");
+        }
+
+        /// <summary>For what a view has to say; it is gone once another tab opens.</summary>
         private void SetStatus(string message, StatusKind kind = StatusKind.Info)
         {
+            statusFromView = true;
             messageLabel.Text = message;
             messageLabel.ForeColor = kind == StatusKind.Success ? Theme.Success
                                    : kind == StatusKind.Error ? Theme.Error
                                    : Theme.TextMuted;
         }
 
+        /// <summary>For the automations, from any thread; the message stays when the tab changes.</summary>
         private void SetStatusSafe(string message, StatusKind kind = StatusKind.Info)
         {
             if (InvokeRequired)
             {
-                BeginInvoke((Action)(() => SetStatus(message, kind)));
+                BeginInvoke((Action)(() => SetStatusSafe(message, kind)));
                 return;
             }
             SetStatus(message, kind);
+            statusFromView = false;
         }
 
         private bool EnsureConnected()
