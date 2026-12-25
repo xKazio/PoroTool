@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/logo.png" width="150" alt="A fluffy poro sticking its tongue out"></p>
 <h1 align="center">Poro Tool</h1>
 <p align="center">A small desktop companion for League of Legends.<br>
-<a href="https://github.com/xKazio/PoroTool/releases/latest"><b>Download the latest version</b></a> · <a href="https://github.com/xKazio/PoroTool/releases/download/v3.0/PoroTool-showcase.mp4">Watch the video</a></p>
+<a href="https://github.com/xKazio/PoroTool/releases/latest"><b>Download the latest version</b></a></p>
 
 ![A quick look at Poro Tool](docs/preview.webp)
 
@@ -47,7 +47,7 @@
 
 </details>
 
-(The players in the pictures and the video are made up.)
+(The players in the pictures are made up.)
 
 Poro Tool talks to the official local League Client API (LCU) — the same one the client itself uses. It doesn't touch the game, doesn't read memory and doesn't automate gameplay.
 
