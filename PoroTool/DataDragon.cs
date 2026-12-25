@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -13,7 +14,10 @@ namespace PoroTool
     /// </summary>
     static partial class DataDragon
     {
-        private static readonly HttpClient http = new HttpClient();
+        private static readonly HttpClient http = new HttpClient(new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+        });
 
         private static string version;
         private static List<ChampionEntry> champions;
@@ -160,7 +164,7 @@ namespace PoroTool
         static partial void OverrideSkinTile(long skinId, ref string url);
 
         /// <summary>Maps a client asset path ("/lol-game-data/assets/ASSETS/...") to its CommunityDragon url.</summary>
-        private static string AssetUrl(string path)
+        internal static string AssetUrl(string path)
         {
             const string prefix = "/lol-game-data/assets/";
             if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) path = path.Substring(prefix.Length);
