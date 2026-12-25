@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
@@ -15,6 +14,7 @@ namespace PoroTool
     {
         private sealed class PurchaseRow
         {
+            public long Id;
             public string Name;
             public long PurchasedMs;
         }
@@ -23,57 +23,57 @@ namespace PoroTool
 
         private void BuildPurchaseDatesView(Panel panel)
         {
-            var listView = new ListView
+            var token = viewCts.Token;
+            purchaseRows = null;
+
+            var table = new RowTable { Dock = DockStyle.Fill, Sortable = true, AccessibleName = "Owned champions", TabIndex = 1, Message = "Loading champions..." };
+            table.AddColumn("Champion", 220, 1);
+            table.AddColumn("Purchased", 220, 1);
+            table.SortBy(1, true);
+
+            var search = new SearchField("Search champions...", 220);
+            var count = BarPanel.Note();
+            count.TextAlign = ContentAlignment.MiddleRight;
+            var topBar = new BarPanel(DockStyle.Top) { TabIndex = 0 };
+            topBar.AddLeft(BarPanel.Title("Purchase dates"), search).SetFill(count);
+
+            void Fill(Refill how)
             {
-                Dock = DockStyle.Fill,
-                View = View.Details,
-                FullRowSelect = true,
-                MultiSelect = false,
-                HeaderStyle = ColumnHeaderStyle.Clickable
-            };
-            Theme.StyleListView(listView);
-            listView.Columns.Add("Champion", 260);
-            listView.Columns.Add("Purchased", 200);
+                if (purchaseRows == null) return;
+                FillPurchaseList(table, search.Box.Text, how);
+                count.Text = table.Count == purchaseRows.Count ? purchaseRows.Count + " champions" : table.Count + " of " + purchaseRows.Count;
+            }
+            search.Box.TextChanged += (s, e) => Fill(Refill.Swap);
+            table.SortChanged += () => Fill(Refill.Swap);
 
-            var sorter = new PurchaseRowComparer();
-            listView.ListViewItemSorter = sorter;
-            listView.ColumnClick += (s, e) =>
-            {
-                if (sorter.Column == e.Column) sorter.Ascending = !sorter.Ascending;
-                else { sorter.Column = e.Column; sorter.Ascending = true; }
-                listView.Sort();
-            };
-
-            var topBar = new Panel { Dock = DockStyle.Top, Height = 36 };
-            var searchTextBox = new TextBox { Width = 220, Location = new Point(0, 4) };
-            Theme.StyleTextBox(searchTextBox);
-            SetPlaceholder(searchTextBox, "Search champions...");
-            searchTextBox.TextChanged += (s, e) => FillPurchaseList(listView, searchTextBox.Text);
-            topBar.Controls.Add(searchTextBox);
-
-            panel.Controls.Add(listView);
+            panel.Controls.Add(table);
             panel.Controls.Add(topBar);
 
-            LoadPurchaseDates(listView, viewCts.Token);
+            LoadPurchaseDates(table, () => Fill(Refill.Arrive), token);
         }
 
-        private async void LoadPurchaseDates(ListView listView, CancellationToken token)
+        private async void LoadPurchaseDates(RowTable table, Action loaded, CancellationToken token)
         {
             SetStatus("Loading champions...");
+            void Fail(string message)
+            {
+                if (token.IsCancellationRequested || table.IsDisposed) return;
+                table.Message = "Couldn't load your champions.";
+                SetStatus(message, StatusKind.Error);
+            }
+
             try
             {
-                JsonObject summoner = (JsonObject)await league.Get("/lol-summoner/v1/current-summoner");
-                if (summoner == null || !summoner.ContainsKey("summonerId"))
+                if (!(await league.Get("/lol-summoner/v1/current-summoner") is JsonObject summoner) || !summoner.ContainsKey("summonerId"))
                 {
-                    SetStatus("Could not read the current summoner.", StatusKind.Error);
+                    Fail("Could not read the current summoner.");
                     return;
                 }
                 long summonerId = Convert.ToInt64(summoner["summonerId"]);
 
-                JsonArray champions = (JsonArray)await league.Get("/lol-champions/v1/inventories/" + summonerId + "/champions");
-                if (champions == null)
+                if (!(await league.Get("/lol-champions/v1/inventories/" + summonerId + "/champions") is JsonArray champions))
                 {
-                    SetStatus("Could not read the champion inventory.", StatusKind.Error);
+                    Fail("Could not read the champion inventory.");
                     return;
                 }
 
@@ -89,61 +89,45 @@ namespace PoroTool
                     champion.TryGetValue("purchased", out var purchasedMs);
                     rows.Add(new PurchaseRow
                     {
+                        Id = LongOf(champion, "id"),
                         Name = name as string ?? "?",
                         PurchasedMs = purchasedMs == null ? 0 : Convert.ToInt64(purchasedMs)
                     });
                 }
 
-                if (token.IsCancellationRequested || listView.IsDisposed) return;
+                if (token.IsCancellationRequested || table.IsDisposed) return;
 
                 purchaseRows = rows;
-                FillPurchaseList(listView, "");
+                loaded();
                 SetStatus(rows.Count + " owned champions loaded.", StatusKind.Success);
             }
             catch (Exception ex)
             {
-                SetStatus("Loading champions failed: " + ex.Message, StatusKind.Error);
+                Fail("Loading champions failed: " + ex.Message);
             }
         }
 
-        private void FillPurchaseList(ListView listView, string filter)
+        private void FillPurchaseList(RowTable table, string filter, Refill how)
         {
-            if (purchaseRows == null) return;
-
             filter = filter.Trim();
-            listView.BeginUpdate();
-            listView.Items.Clear();
-            foreach (var row in purchaseRows)
+            var shown = purchaseRows.FindAll(row => filter.Length == 0 || row.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0);
+            shown.Sort((a, b) =>
             {
-                if (filter.Length > 0 && row.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                // Champions without a date stay below the dated ones, whichever way round.
+                bool byDate = table.SortColumn == 1;
+                if (byDate && (a.PurchasedMs == 0) != (b.PurchasedMs == 0)) return a.PurchasedMs == 0 ? 1 : -1;
+                int result = byDate ? a.PurchasedMs.CompareTo(b.PurchasedMs) : 0;
+                if (result == 0) result = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                return table.SortAscending ? result : -result;
+            });
 
+            table.Message = purchaseRows.Count == 0 ? "No champions here." : "No champion matches the search.";
+            table.SetRows(shown.ConvertAll(row => new RowTable.Row
+            {
                 // 0 means the champion was granted (reward/gift), not bought.
-                string purchased = row.PurchasedMs == 0
-                    ? "—"
-                    : DateTimeOffset.FromUnixTimeMilliseconds(row.PurchasedMs).LocalDateTime.ToString("g");
-
-                var item = new ListViewItem(new[] { row.Name, purchased }) { Tag = row.PurchasedMs };
-                listView.Items.Add(item);
-            }
-            listView.Sort();
-            listView.EndUpdate();
-        }
-
-        private sealed class PurchaseRowComparer : IComparer
-        {
-            public int Column = 1;
-            public bool Ascending = true;
-
-            public int Compare(object x, object y)
-            {
-                var a = (ListViewItem)x;
-                var b = (ListViewItem)y;
-
-                int result = Column == 0
-                    ? string.Compare(a.Text, b.Text, StringComparison.OrdinalIgnoreCase)
-                    : ((long)a.Tag).CompareTo((long)b.Tag);
-                return Ascending ? result : -result;
-            }
+                Cells = new[] { row.Name, row.PurchasedMs == 0 ? "Granted" : DateTimeOffset.FromUnixTimeMilliseconds(row.PurchasedMs).LocalDateTime.ToString("g") },
+                IconUrl = DataDragon.CommunityChampionIconUrl(row.Id)
+            }), how);
         }
 
         private static void SetPlaceholder(TextBox textBox, string placeholder)

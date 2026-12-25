@@ -35,74 +35,197 @@ namespace PoroTool
         private string currentCategoryKey;
         private string selectedRecipeLabel;
 
+        private const string LootItemIconUrl = "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-loot/global/default/assets/loot_item_icons/";
         private JsonObject lootTranslations;
         private List<Tuple<string, JsonObject>> chestRecipes = new List<Tuple<string, JsonObject>>();
 
         // Loot view controls; null while the view is not on screen.
-        private FlowLayoutPanel outputPanel;
+        private FlowLayoutPanel outputPanel;      // chests: recipe and repeat, for the material chosen in chestTable
+        private RowTable chestTable;
+        private Panel chestArea;                  // holds the two
         private FlowLayoutPanel processOptions;
+        private LootGrid lootGrid;                // everything else: one cell per shard
+        private Label lootSummary;
+        private Button processButton, useAllButton, useNoneButton;
+        private readonly Dictionary<string, Button> lootChips = new Dictionary<string, Button>();
+        private int lootRequest;                  // goes up with every category click; older answers are dropped
+        private bool processingLoot;
 
         private void BuildLootView(Panel panel)
         {
+            currentCategory = LootCategory.None;
+            currentCategoryKey = null;
+
+            var chips = new BarPanel(DockStyle.Top);
+            lootChips.Clear();
+            void AddChip(string text, string key, LootCategory category)
+            {
+                var chip = new PoroButton { Text = text, Size = new Size(Draw.TextWidth(text, Theme.ButtonFont) + 26, 30) };
+                Theme.StyleButton(chip);
+                chip.Click += async (s, e) => await ShowCategory(key, category);
+                lootChips.Add(key, chip);
+                chips.AddLeft(chip);
+            }
+            AddChip("Champions", "CHAMPION", LootCategory.Champion);
+            AddChip("Skins", "SKIN", LootCategory.Skin);
+            AddChip("Emotes", "EMOTE", LootCategory.Emote);
+            AddChip("Wards", "WARDSKIN", LootCategory.Wardskin);
+            AddChip("Icons", "SUMMONERICON", LootCategory.Icon);
+            AddChip("Companions", "COMPANION", LootCategory.Companion);
+            AddChip("Eternals", "ETERNALS", LootCategory.Eternals);
+            AddChip("Chests", "CHEST", LootCategory.Chest);
+
+            lootGrid = new LootGrid { Dock = DockStyle.Fill };
+            lootGrid.AmountsChanged += UpdateLootSummary;
+
+            chestTable = new RowTable { Dock = DockStyle.Fill, SingleChoice = true, AccessibleName = "Chests, keys and tokens", TabIndex = 0 };
+            chestTable.AddColumn("Material", 180, 3);
+            chestTable.AddColumn("Owned", 60, 1);
+            chestTable.CheckedChanged += OnChestMaterialChanged;
+            var recipeCard = new Card("Open or forge") { Dock = DockStyle.Right, Width = 340, Margin = Padding.Empty, TabIndex = 1 };
+            outputPanel = recipeCard.Body;
+            chestArea = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Canvas, Visible = false };
+            chestArea.Controls.Add(chestTable);
+            chestArea.Controls.Add(new Panel { Dock = DockStyle.Right, Width = Theme.Space3, BackColor = Theme.Canvas });
+            chestArea.Controls.Add(recipeCard);
+
+            useAllButton = new PoroButton { Text = "Use all", Size = new Size(76, 32) };
+            Theme.StyleButton(useAllButton);
+            useAllButton.Click += (s, e) => lootGrid.SetAll(true);
+            useNoneButton = new PoroButton { Text = "Use none", Size = new Size(84, 32) };
+            Theme.StyleButton(useNoneButton);
+            useNoneButton.Click += (s, e) => lootGrid.SetAll(false);
+
+            processOptions = new FlowLayoutPanel
+            {
+                Size = new Size(0, 32), WrapContents = false, Margin = Padding.Empty, BackColor = Theme.Canvas
+            };
+            processButton = new PoroButton { Text = "Process", Size = new Size(104, 32) };
+            Theme.StylePrimaryButton(processButton);
+            processButton.Click += processButton_Click;
+
+            lootSummary = BarPanel.Note();
+            var actions = new BarPanel(DockStyle.Bottom) { TabIndex = 2 };
+            actions.AddLeft(useAllButton, useNoneButton).SetFill(lootSummary).AddRight(processOptions, processButton);
+
+            panel.Controls.Add(lootGrid);
+            panel.Controls.Add(chestArea);
+            panel.Controls.Add(actions);
+            panel.Controls.Add(chips);
+            chips.TabIndex = 0;
+            lootGrid.TabIndex = chestArea.TabIndex = 1;
+
+            _ = ShowCategory("CHAMPION", LootCategory.Champion);
         }
 
-        private async Task ShowCategory(string categoryKey, LootCategory category)
+        private async Task ShowCategory(string categoryKey, LootCategory category, bool afterProcessing = false)
         {
-            if (!EnsureConnected()) return;
+            if (outputPanel == null || !EnsureConnected()) return;
 
-            await RefreshLoot();
-            outputPanel.Controls.Clear();
+            int request = ++lootRequest;
+            var view = outputPanel;
+            bool Stale() => request != lootRequest || view != outputPanel || view.IsDisposed;
 
-            if (!lootByCategory.ContainsKey(categoryKey))
+            // Nothing can be processed until this category is on screen.
+            currentCategory = LootCategory.None;
+            currentCategoryKey = null;
+            foreach (var chip in lootChips) MarkSelected(chip.Value, chip.Key == categoryKey);
+            if (!afterProcessing)
             {
-                SetStatus("No loot found in this category.", StatusKind.Error);
-                currentCategory = LootCategory.None;
-                currentCategoryKey = null;
+                ClearOutputPanel();
+                lootGrid.SetRows(new List<LootGrid.Row>(), Refill.Swap);
+                lootGrid.Message = "Loading...";
+                ShowChests(false);
+                FillProcessOptions(category);
+            }
+            UpdateLootSummary();
+
+            Dictionary<string, List<JsonObject>> loot;
+            try
+            {
+                loot = await ReadLoot();
+                if (category == LootCategory.Chest && loot.TryGetValue(categoryKey, out var chests) && chests.Any(c => StringOf(c, "localizedName").Length == 0))
+                    await LoadTranslationsFromCommunityDragon();
+            }
+            catch (Exception ex)
+            {
+                if (Stale()) return;
+                lootGrid.SetRows(new List<LootGrid.Row>(), Refill.Swap);
+                lootGrid.Message = "Couldn't load your loot.";
+                SetStatus("Loading loot failed: " + ex.Message, StatusKind.Error);
+                return;
+            }
+            if (Stale()) return;
+
+            lootByCategory.Clear();
+            foreach (var entry in loot) lootByCategory.Add(entry.Key, entry.Value);
+            ClearOutputPanel();
+
+            if (!lootByCategory.TryGetValue(categoryKey, out var items))
+            {
+                ShowChests(false);
+                lootGrid.SetRows(new List<LootGrid.Row>(), Refill.Arrive);
+                lootGrid.Message = "Nothing here.";
+                UpdateLootSummary();
+                SetStatus("No loot found in this category.");
                 return;
             }
 
-            if (category == LootCategory.Chest)
-                RenderChests(lootByCategory[categoryKey]);
-            else
-                RenderShards(lootByCategory[categoryKey]);
+            if (category == LootCategory.Chest) RenderChests(items, afterProcessing ? Refill.KeepPlace : Refill.Arrive);
+            else lootGrid.SetRows(items.ConvertAll(item => ToLootRow(item, use: !afterProcessing)), afterProcessing ? Refill.KeepPlace : Refill.Arrive);
+            ShowChests(category == LootCategory.Chest);
 
             currentCategory = category;
             currentCategoryKey = categoryKey;
-            FillProcessOptions();
-            SetStatus("Loaded.", StatusKind.Success);
+            UpdateLootSummary();
+            if (!afterProcessing) SetStatus("Loaded.", StatusKind.Success);
         }
 
-        private async Task RefreshLoot()
+        private void ShowChests(bool chests)
         {
-            lootByCategory.Clear();
+            chestArea.Visible = chests;
+            lootGrid.Visible = !chests;
+        }
 
-            JsonObject playerLoot = (JsonObject)await league.Get("/lol-loot/v1/player-loot-map");
-            if (playerLoot == null) return;
+        private void ClearOutputPanel()
+        {
+            while (outputPanel.Controls.Count > 0) outputPanel.Controls[0].Dispose();   // disposing also removes it
+        }
+
+        private async Task<Dictionary<string, List<JsonObject>>> ReadLoot()
+        {
+            var loot = new Dictionary<string, List<JsonObject>>();
+            object response = await league.Get("/lol-loot/v1/player-loot-map");
+            if (!(response is JsonObject playerLoot)) return loot;
             playerLoot.Remove("");
 
-            for (int i = 0; i < playerLoot.Count; i++)
+            foreach (var entry in playerLoot)
             {
-                JsonObject item = (JsonObject)playerLoot[i];
-                string category = (string)item["displayCategories"];
+                if (!(entry.Value is JsonObject item)) continue;
+                string category = StringOf(item, "displayCategories");
                 if (category.Equals("")) category = "Unknown";
 
-                if (!lootByCategory.TryGetValue(category, out var items))
+                if (!loot.TryGetValue(category, out var items))
                 {
                     items = new List<JsonObject>();
-                    lootByCategory.Add(category, items);
+                    loot.Add(category, items);
                 }
                 items.Add(item);
             }
+            return loot;
         }
 
-        private void FillProcessOptions()
+        private void FillProcessOptions(LootCategory category)
         {
-            processOptions.Controls.Clear();
+            while (processOptions.Controls.Count > 0) processOptions.Controls[0].Dispose();
             selectedRecipeLabel = null;
 
             string[] labels;
-            switch (currentCategory)
+            switch (category)
             {
+                case LootCategory.Chest:
+                    labels = new string[0];   // the recipe is picked next to the material
+                    break;
                 case LootCategory.Companion:
                     labels = new[] { ForgeEggLabel };
                     break;
@@ -114,248 +237,282 @@ namespace PoroTool
                     break;
             }
 
+            int width = 0;
             foreach (string label in labels)
             {
                 var option = new PoroButton
                 {
                     Text = label,
-                    Size = new Size(196, 30),
-                    Margin = new Padding(0, 0, 0, 4)
+                    Size = new Size(Draw.TextWidth(label, Theme.ButtonFont) + 28, 32),
+                    Margin = new Padding(width == 0 ? 0 : Theme.Space2, 0, 0, 0)
                 };
                 Theme.StyleButton(option);
                 option.Click += (s, e) => SelectProcessOption((Button)s);
                 processOptions.Controls.Add(option);
+                width += option.Width + option.Margin.Left;
             }
+            processOptions.Width = width;
         }
 
         private void SelectProcessOption(Button option)
         {
             selectedRecipeLabel = option.Text;
-            foreach (Button other in processOptions.Controls)
+            foreach (Button other in processOptions.Controls) MarkSelected(other, other == option);
+        }
+
+        private static void MarkSelected(Button button, bool selected)
+        {
+            button.FlatAppearance.BorderColor = selected ? Theme.Pink : Theme.Hairline;
+            button.BackColor = selected ? Theme.SurfaceHover : Theme.Surface;
+            button.ForeColor = selected ? Theme.Pink : Theme.TextPrimary;
+            button.AccessibleDescription = selected ? "Selected" : null;
+        }
+
+        private void UpdateLootSummary()
+        {
+            if (outputPanel == null || lootSummary.IsDisposed) return;
+            useAllButton.Visible = useNoneButton.Visible = !chestArea.Visible;   // there is nothing to tick among the chests
+            bool shards = currentCategory != LootCategory.None && currentCategory != LootCategory.Chest;
+            useAllButton.Enabled = useNoneButton.Enabled = shards;
+            processButton.Enabled = currentCategory != LootCategory.None && !processingLoot;
+            if (!shards)
             {
-                bool selected = other == option;
-                other.FlatAppearance.BorderColor = selected ? Theme.Pink : Theme.Hairline;
-                other.BackColor = selected ? Theme.SurfaceHover : Theme.Surface;
+                lootSummary.Text = "";
+                return;
             }
+            long owned = lootGrid.Rows.Sum(r => r.Count), used = lootGrid.Rows.Sum(r => r.Amount);
+            lootSummary.Text = "Using " + used + " of " + owned + " (" + lootGrid.Rows.Count + " different)";
         }
 
-        private void RenderShards(List<JsonObject> items)
+        // After processing, use is false: what is left was left out on purpose, so the next click must not use it up.
+        private static LootGrid.Row ToLootRow(JsonObject item, bool use)
         {
-            long totalShards = items.Sum(item => (long)item["count"]);
+            string name = StringOf(item, "localizedName");
+            if (name.Equals("")) name = StringOf(item, "itemDesc");
+            if (name.Equals("")) name = StringOf(item, "lootName");
 
-            AddShardRow(items.Count, items.Count, "Unique shards", null, header: true);
-            AddShardRow(totalShards, totalShards, "All shards", null, header: true, extraBottomMargin: true);
-
-            foreach (JsonObject item in items)
+            string type = StringOf(item, "type");
+            long count = LongOf(item, "count"), championId = LongOf(item, "storeItemId");
+            string picture = StringOf(item, "tilePath");
+            return new LootGrid.Row
             {
-                long count = (long)item["count"];
-                string name = (string)item["localizedName"];
-                if (name.Equals("")) name = (string)item["itemDesc"];
-
-                string itemType = (string)item["type"];
-                if (itemType == "SKIN_RENTAL") name += " (Shard)";
-                else if (itemType == "SKIN") name += " (Permanent)";
-
-                AddShardRow(0, count, count + "x " + name, (string)item["lootId"]);
-            }
+                LootId = StringOf(item, "lootId"),
+                Name = name,
+                Detail = (type == "SKIN_RENTAL" ? "Shard, " : type == "SKIN" ? "Permanent, " : "") + count + " owned",
+                IconUrl = type.StartsWith("CHAMPION_RENTAL") || type == "CHAMPION" ? DataDragon.CommunityChampionIconUrl(championId)
+                        : picture.Length > 0 ? LootAssetUrl(picture) : null,
+                Count = count,
+                Amount = use ? count : 0
+            };
         }
 
-        private void AddShardRow(decimal minimum, decimal maximum, string text, string controlName, bool header = false, bool extraBottomMargin = false)
+        /// <summary>Public copy of a picture the client names by its own path ("/lol-game-data/assets/...").</summary>
+        private static string LootAssetUrl(string path)
         {
-            var amount = new NumericUpDown
-            {
-                Minimum = minimum,
-                Maximum = maximum,
-                Value = maximum,
-                Width = 56,
-                Margin = new Padding(0, 3, 8, 3)
-            };
-            if (controlName != null) amount.Name = controlName;
-            Theme.StyleNumeric(amount);
-
-            var label = new Label
-            {
-                Text = text,
-                AutoSize = false,
-                Width = 330,
-                Height = 25,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Font = header ? Theme.RowHeaderFont : Theme.RowFont,
-                ForeColor = Theme.TextPrimary,
-                Margin = new Padding(0, 3, 24, extraBottomMargin ? 12 : 3)
-            };
-
-            outputPanel.Controls.Add(amount);
-            outputPanel.Controls.Add(label);
+            const string prefix = "/lol-game-data/assets/";
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) path = path.Substring(prefix.Length);
+            return "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/" + path.TrimStart('/').ToLowerInvariant();
         }
 
-        private void RenderChests(List<JsonObject> items)
+        private void RenderChests(List<JsonObject> items, Refill how)
         {
-            ComboBox chestsComboBox = new PoroComboBox
+            chestTable.SetRows(items.ConvertAll(item =>
             {
-                Name = nameof(chestsComboBox),
-                Width = 240,
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Margin = new Padding(0, 3, 8, 3)
-            };
-            Theme.StyleComboBox(chestsComboBox);
-            chestsComboBox.SelectedValueChanged += OnChestMaterialChanged;
-            chestsComboBox.Items.Add("Select material (" + items.Count + " found)");
-            outputPanel.Controls.Add(chestsComboBox);
-            chestsComboBox.SelectedIndex = 0;
-
-            foreach (JsonObject item in items)
-            {
-                long count = (long)item["count"];
-                string lootId = (string)item["lootId"];
-                string lootName = (string)item["lootName"];
-                string name = (string)item["localizedName"];
-
-                if (name.Equals(""))
+                long count = LongOf(item, "count");
+                var material = new Material(count, ChestItemName(item), StringOf(item, "lootId"));
+                return new RowTable.Row
                 {
-                    if (lootTranslations == null)
-                        LoadTranslationsFromCommunityDragon();
+                    Cells = new[] { material.Name, count.ToString("N0") },
+                    IconUrl = LootItemIconUrl + material.LootId.ToLowerInvariant() + ".png",
+                    Tag = material
+                };
+            }), how);
 
-                    if (lootName.StartsWith("CHAMPION_TOKEN_"))
-                        name = (string)lootTranslations["loot_name_" + lootName.ToLower()] + (string)item["itemDesc"];
-                    else if (lootName.EndsWith("MATERIAL_key_fragment"))
-                        name = (string)lootTranslations["loot_name_" + lootName.ToLower() + "[other]"] + (string)item["itemDesc"];
-                    else
-                        name = (string)lootTranslations["loot_name_" + lootId.ToLower()];
-                }
-
-                chestsComboBox.Items.Add(new Material(count, name));
-            }
-
-            NumericUpDown chestsRepeatNumericUpDown = new NumericUpDown
+            Label chestsMaterialLabel = new Label
             {
-                Minimum = 0,
-                Maximum = 999999,
-                Name = nameof(chestsRepeatNumericUpDown),
-                Width = 56,
-                Margin = new Padding(0, 3, 8, 3)
-            };
-            Theme.StyleNumeric(chestsRepeatNumericUpDown);
-
-            chestsComboBox.SelectedIndexChanged += (s, e) =>
-            {
-                if (chestsComboBox.SelectedItem is not Material material) return;
-
-                chestsRepeatNumericUpDown.Maximum = material.Count;
-                chestsRepeatNumericUpDown.Value = material.Count;
-            };
-
-            var repeatLabel = new Label
-            {
-                Text = "Repeat:",
+                Name = nameof(chestsMaterialLabel),
+                Text = "Choose a material on the left.",
                 AutoSize = false,
-                Width = 60,
-                Height = 25,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Font = Theme.RowFont,
+                AutoEllipsis = true,
+                UseMnemonic = false,
+                Size = new Size(296, 22),
+                Font = Theme.RowHeaderFont,
                 ForeColor = Theme.TextMuted,
-                Margin = new Padding(0, 3, 4, 3)
+                Margin = new Padding(0, 0, 0, 12)
             };
 
             ComboBox chestsRecipeComboBox = new PoroComboBox
             {
                 Name = nameof(chestsRecipeComboBox),
-                Width = 240,
+                AccessibleName = "Recipe",
+                Width = 296,
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Margin = new Padding(0, 3, 8, 3)
+                Margin = new Padding(3, 0, 0, 12)
             };
             Theme.StyleComboBox(chestsRecipeComboBox);
-            chestsRecipeComboBox.Items.Add("Select recipe (0 found)");
-
-            outputPanel.Controls.Add(repeatLabel);
-            outputPanel.Controls.Add(chestsRepeatNumericUpDown);
-            outputPanel.Controls.Add(chestsRecipeComboBox);
+            chestsRecipeComboBox.Items.Add("Select recipe");
             chestsRecipeComboBox.SelectedIndex = 0;
+
+            NumericUpDown chestsRepeatNumericUpDown = new NumericUpDown
+            {
+                Minimum = 0,
+                Maximum = 0,
+                Name = nameof(chestsRepeatNumericUpDown),
+                AccessibleName = "Repeat",
+                Width = 90,
+                Margin = new Padding(3, 0, 0, 0)
+            };
+            Theme.StyleNumeric(chestsRepeatNumericUpDown);
+
+            outputPanel.SuspendLayout();
+            outputPanel.Controls.Add(chestsMaterialLabel);
+            outputPanel.Controls.Add(MakeChestLabel("Recipe"));
+            outputPanel.Controls.Add(chestsRecipeComboBox);
+            outputPanel.Controls.Add(MakeChestLabel("Repeat"));
+            outputPanel.Controls.Add(chestsRepeatNumericUpDown);
+            outputPanel.ResumeLayout(true);
+        }
+
+        private static Label MakeChestLabel(string text)
+        {
+            return new Label { Text = text, AutoSize = true, Font = Theme.StatusFont, ForeColor = Theme.TextMuted, Margin = new Padding(0, 0, 0, 3) };
+        }
+
+        private string ChestItemName(JsonObject item)
+        {
+            string name = StringOf(item, "localizedName");
+            if (!name.Equals("")) return name;
+
+            string lootId = StringOf(item, "lootId"), lootName = StringOf(item, "lootName"), description = StringOf(item, "itemDesc");
+            if (lootName.StartsWith("CHAMPION_TOKEN_"))
+                name = StringOf(lootTranslations, "loot_name_" + lootName.ToLower()) + description;
+            else if (lootName.EndsWith("MATERIAL_key_fragment"))
+                name = StringOf(lootTranslations, "loot_name_" + lootName.ToLower() + "[other]") + description;
+            else
+                name = StringOf(lootTranslations, "loot_name_" + lootId.ToLower());
+            return name.Equals("") ? lootName : name;
         }
 
         private sealed class Material
         {
             public long Count { get; }
             public string Name { get; }
+            public string LootId { get; }
 
-            public Material(long count, string name)
+            public Material(long count, string name, string lootId)
             {
                 Count = count;
                 Name = name;
-            }
-
-            public override string ToString()
-            {
-                return $"{Count}x {Name}";
+                LootId = lootId;
             }
         }
 
         private async void processButton_Click(object sender, EventArgs e)
         {
-            switch (currentCategory)
+            if (processingLoot || !EnsureConnected()) return;
+            if (currentCategory == LootCategory.None)
             {
-                case LootCategory.None:
-                    MessageBox.Show("Load a loot category before processing.");
-                    break;
-                case LootCategory.Chest:
-                    await CraftFromChest();
-                    break;
-                default:
-                    await CraftLoot(lootByCategory[currentCategoryKey]);
-                    break;
+                SetStatus("Load a loot category before processing.", StatusKind.Error);
+                return;
             }
+
+            string key = currentCategoryKey;
+            var category = currentCategory;
+            processingLoot = true;
+            processButton.Enabled = false;
+            bool changed = false;
+            try
+            {
+                changed = category == LootCategory.Chest ? await CraftFromChest() : await CraftLoot();
+            }
+            catch (Exception ex)
+            {
+                changed = true;   // some of it may have gone through
+                SetStatus("Processing loot failed: " + ex.Message, StatusKind.Error);
+            }
+            finally
+            {
+                queuedCrafts.Clear();
+                processingLoot = false;
+                UpdateLootSummary();
+            }
+
+            // Show what is left, unless something else was opened meanwhile.
+            if (!changed || outputPanel == null || currentCategoryKey != key || !league.IsConnected) return;
+            await ShowCategory(key, category, afterProcessing: true);
         }
 
-        private async Task CraftLoot(List<JsonObject> items)
+        /// <summary>True when something was sent to the client.</summary>
+        private async Task<bool> CraftLoot()
         {
             if (selectedRecipeLabel == null)
             {
-                MessageBox.Show("Select a processing type first.");
-                return;
+                SetStatus("Select a processing type first.", StatusKind.Error);
+                return false;
             }
             string recipeType = RecipeTypeByLabel[selectedRecipeLabel];
 
-            foreach (JsonObject item in items)
+            // The view can be closed or switched while this runs, so the amounts are read once, up front.
+            var chosen = lootGrid.Rows.Where(r => r.Amount > 0).Select(r => (r.LootId, r.Amount)).ToList();
+            if (chosen.Count == 0)
             {
-                string lootId = (string)item["lootId"];
-                var amount = (NumericUpDown)outputPanel.Controls[lootId];
-                decimal repeat = amount.Value;
-                if (repeat == 0) continue;
+                SetStatus("Nothing is selected.", StatusKind.Error);
+                return false;
+            }
 
-                var recipes = (JsonArray)await league.Get("/lol-loot/v1/recipes/initial-item/" + lootId);
+            SetStatus("Processing...");
+            long queued = 0;
+            foreach (var (lootId, repeat) in chosen)
+            {
+                object response = await league.Get("/lol-loot/v1/recipes/initial-item/" + lootId);
+                if (!(response is JsonArray recipes)) continue;
                 foreach (JsonObject recipe in recipes)
                 {
                     if (!recipe["type"].Equals(recipeType)) continue;
 
                     string url = "/lol-loot/v1/recipes/" + (string)recipe["recipeName"] + "/craft?repeat=" + repeat;
                     QueueCraft(url, "[\"" + lootId + "\"]");
+                    queued += repeat;
                     break;
                 }
             }
+            if (queued == 0)
+            {
+                SetStatus("None of these can be processed that way.", StatusKind.Error);
+                return false;
+            }
 
-            await SendQueuedCrafts();
-            MessageBox.Show("Processed!");
+            int sent = queuedCrafts.Values.Sum(bodies => bodies.Count);
+            ReportProcessed(sent, await SendQueuedCrafts());
+            return true;
         }
 
-        private async Task CraftFromChest()
+        private void ReportProcessed(int sent, int failed)
         {
-            var chestsComboBox = (ComboBox)outputPanel.Controls["chestsComboBox"];
-            if (chestsComboBox.SelectedIndex <= 0)
+            if (failed == 0) SetStatus("Processed.", StatusKind.Success);
+            else if (failed == sent) SetStatus("The client refused it - not enough essence or keys?", StatusKind.Error);
+            else SetStatus("Processed, but the client refused " + failed + " of " + sent + " - not enough essence or keys?", StatusKind.Error);
+        }
+
+        /// <summary>True when something was sent to the client.</summary>
+        private async Task<bool> CraftFromChest()
+        {
+            if (chestTable.Chosen == null)
             {
-                MessageBox.Show("Select a material before processing.");
-                return;
+                SetStatus("Select a material before processing.", StatusKind.Error);
+                return false;
             }
             var chestsRecipeComboBox = (ComboBox)outputPanel.Controls["chestsRecipeComboBox"];
             if (chestsRecipeComboBox.SelectedIndex <= 0)
             {
-                MessageBox.Show("Select a recipe before processing.");
-                return;
+                SetStatus("Select a recipe before processing.", StatusKind.Error);
+                return false;
             }
             var chestsRepeatNumericUpDown = (NumericUpDown)outputPanel.Controls["chestsRepeatNumericUpDown"];
             if (chestsRepeatNumericUpDown.Value <= 0)
             {
-                MessageBox.Show("Repeat at least once.");
-                return;
+                SetStatus("Repeat at least once.", StatusKind.Error);
+                return false;
             }
 
             JsonObject recipe = chestRecipes[chestsRecipeComboBox.SelectedIndex - 1].Item2;
@@ -371,47 +528,80 @@ namespace PoroTool
             string body = "[" + string.Join(",", lootIds.Select(id => "\"" + id + "\"")) + "]";
 
             string url = "/lol-loot/v1/recipes/" + recipe["recipeName"] + "/craft?repeat=" + chestsRepeatNumericUpDown.Value;
-            await league.Post(url, body);
-
-            MessageBox.Show("Processed!");
+            SetStatus("Processing...");
+            var (status, _) = await league.Request("POST", url, body);
+            ReportProcessed(1, status >= 200 && status < 300 ? 0 : 1);
+            return true;
         }
 
-        private async void OnChestMaterialChanged(object sender, EventArgs e)
+        private async void OnChestMaterialChanged(RowTable.Row chosen)
         {
-            var chestsComboBox = (ComboBox)outputPanel.Controls["chestsComboBox"];
-            if (chestsComboBox.SelectedIndex <= 0) return;
+            if (outputPanel == null || chosen.Tag is not Material material) return;
 
+            var chestsMaterialLabel = (Label)outputPanel.Controls["chestsMaterialLabel"];
+            chestsMaterialLabel.Text = material.Name;
+            chestsMaterialLabel.ForeColor = Theme.TextPrimary;
+            var chestsRepeatNumericUpDown = (NumericUpDown)outputPanel.Controls["chestsRepeatNumericUpDown"];
+            chestsRepeatNumericUpDown.Maximum = material.Count;
+            chestsRepeatNumericUpDown.Value = material.Count;
+
+            // Emptied at once, so a recipe of the previous material can't be used on this one.
             var chestsRecipeComboBox = (ComboBox)outputPanel.Controls["chestsRecipeComboBox"];
             chestsRecipeComboBox.Items.Clear();
-            chestsRecipeComboBox.ResetText();
+            chestsRecipeComboBox.Items.Add("Loading recipes...");
+            chestsRecipeComboBox.SelectedIndex = 0;
 
-            JsonObject material = lootByCategory["CHEST"][chestsComboBox.SelectedIndex - 1];
-            var recipes = (JsonArray)await league.Get("/lol-loot/v1/recipes/initial-item/" + material["lootId"]);
-
-            chestsRecipeComboBox.Items.Add("Select recipe (" + recipes.Count + " found)");
+            JsonArray recipes = null;
+            try
+            {
+                object response = await league.Get("/lol-loot/v1/recipes/initial-item/" + material.LootId);
+                recipes = response as JsonArray;
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Loading the recipes failed: " + ex.Message, StatusKind.Error);
+            }
+            if (chestsRecipeComboBox.IsDisposed || chestTable.IsDisposed || !chosen.Checked) return;
 
             chestRecipes = new List<Tuple<string, JsonObject>>();
-            foreach (JsonObject recipe in recipes)
+            if (recipes != null)
             {
-                string recipeName = (string)recipe["contextMenuText"];
-                if (recipeName.Equals("")) recipeName = (string)recipe["description"];
-                chestRecipes.Add(Tuple.Create(recipeName, recipe));
+                foreach (JsonObject recipe in recipes)
+                {
+                    string recipeName = StringOf(recipe, "contextMenuText");
+                    if (recipeName.Equals("")) recipeName = StringOf(recipe, "description");
+                    chestRecipes.Add(Tuple.Create(recipeName, recipe));
+                }
             }
             chestRecipes = chestRecipes.OrderBy(r => r.Item1).ToList();
 
+            chestsRecipeComboBox.Items.Clear();
+            chestsRecipeComboBox.Items.Add(chestRecipes.Count == 0 ? "No recipes" : "Select recipe (" + chestRecipes.Count + " found)");
             foreach (var recipe in chestRecipes)
                 chestsRecipeComboBox.Items.Add(recipe.Item1);
             chestsRecipeComboBox.SelectedIndex = 0;
         }
 
-        private void LoadTranslationsFromCommunityDragon()
+        private async Task LoadTranslationsFromCommunityDragon()
         {
             // Some loot entries come back from the LCU without a localized name;
-            // CommunityDragon hosts the client's translation table.
-            using (var wc = new WebClient())
+            // CommunityDragon hosts the client's translation table. Without it
+            // the raw names are shown.
+            if (lootTranslations != null) return;
+            try
             {
-                var json = wc.DownloadString("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-loot/global/en_us/trans.json");
-                lootTranslations = (JsonObject)SimpleJson.DeserializeObject(json);
+                lootTranslations = await Task.Run(() =>
+                {
+                    using (var wc = new WebClient { Encoding = System.Text.Encoding.UTF8 })
+                    {
+                        var json = wc.DownloadString("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-loot/global/en_us/trans.json");
+                        return (JsonObject)SimpleJson.DeserializeObject(json);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Write("loot: loading the names failed: " + ex.Message);
             }
         }
 
@@ -425,14 +615,185 @@ namespace PoroTool
             bodies.Add(body);
         }
 
-        private async Task SendQueuedCrafts()
+        /// <summary>Sends everything queued; returns how many the client refused.</summary>
+        private async Task<int> SendQueuedCrafts()
         {
+            int failed = 0;
             foreach (var craft in queuedCrafts)
             {
                 foreach (string body in craft.Value)
-                    await league.Post(craft.Key, body);
+                {
+                    var (status, _) = await league.Request("POST", craft.Key, body);
+                    if (status < 200 || status >= 300) failed++;
+                }
             }
             queuedCrafts.Clear();
+            return failed;
+        }
+    }
+
+    /// <summary>
+    /// The shards of a category in columns, with how many of each to use. A
+    /// click switches a shard between all and none; stacks get minus and plus,
+    /// and the focused cell also takes +, - and typed numbers.
+    /// </summary>
+    sealed class LootGrid : PaintedGrid
+    {
+        public sealed class Row
+        {
+            public string LootId, Name, Detail, IconUrl;
+            public long Count, Amount;
+            internal int Index;
+            internal double Tick;            // the check mark's fade
+            internal Anim.Handle Fade;
+            internal bool IconMissing;
+        }
+
+        private const int CheckSize = 16, IconSize = 34, StepWidth = 26, StepperWidth = StepWidth * 2 + 48;
+        private readonly LazyImages icons;
+        private List<Row> rows = new List<Row>();
+        private int hotStep;                 // -1 minus, 1 plus, of the hovered cell
+        private string typed = "";
+        private int typedAt;
+
+        public event Action AmountsChanged;
+        public IReadOnlyList<Row> Rows => rows;
+
+        public LootGrid()
+        {
+            MinCellWidth = 270;
+            AccessibleName = "Loot";
+            icons = new LazyImages(this, () =>
+            {
+                foreach (var row in rows.Where(r => r.IconMissing)) RefreshCell(row.Index);
+            });
+        }
+
+        public void SetRows(List<Row> items, Refill how)
+        {
+            rows = items;
+            hotStep = 0;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                rows[i].Index = i;
+                rows[i].Tick = rows[i].Amount > 0 ? 1 : 0;
+            }
+            ResetCells(rows.Count, how);
+        }
+
+        public void SetAll(bool use)
+        {
+            foreach (var row in rows)
+            {
+                row.Fade?.Cancel();
+                row.Amount = use ? row.Count : 0;
+                row.Tick = use ? 1 : 0;
+            }
+            DropFaces();
+            Invalidate();
+            AmountsChanged?.Invoke();
+        }
+
+        private void SetAmount(Row row, long amount)
+        {
+            amount = Math.Max(0, Math.Min(row.Count, amount));
+            if (amount == row.Amount) return;
+            row.Amount = amount;
+            RefreshCell(row.Index);
+            row.Fade?.Cancel();
+            double from = row.Tick, to = amount > 0 ? 1 : 0;
+            if (from != to)
+                row.Fade = Anim.Run(this, Theme.MotionFast, t =>
+                {
+                    row.Tick = from + (to - from) * t;
+                    if (row.Index < rows.Count && rows[row.Index] == row) RefreshCell(row.Index);
+                });
+            AmountsChanged?.Invoke();
+        }
+
+        protected override int CellHeightFor(int width) => 50;
+        protected override string TextOf(int index) => rows[index].Name + ", using " + rows[index].Amount + " of " + rows[index].Count;
+
+        /// <summary>-1 for minus, 1 for plus, 0 elsewhere (x inside the cell).</summary>
+        private int StepAt(Row row, int x)
+        {
+            int left = CellBounds(row.Index).Width - 6 - StepperWidth;
+            if (row.Count < 2 || x < left) return 0;
+            return x < left + StepWidth ? -1 : x >= left + StepperWidth - StepWidth ? 1 : 0;
+        }
+
+        protected override void PaintCell(Graphics g, int index, Rectangle bounds, double glow)
+        {
+            var row = rows[index];
+            var fill = Theme.Mix(Theme.Mix(Theme.SurfaceAlt, Theme.Surface, row.Tick), Theme.SurfaceHover, glow * 0.8);
+            Draw.RoundedBox(g, bounds, Theme.Radius, fill, Color.Empty);
+            PaintCheck(g, new Rectangle(bounds.X + 10, bounds.Y + (bounds.Height - CheckSize) / 2, CheckSize, CheckSize), row.Tick, glow);
+
+            var box = new Rectangle(bounds.X + 36, bounds.Y + (bounds.Height - IconSize) / 2, IconSize, IconSize);
+            var icon = icons.Get(row.IconUrl, IconSize, IconSize);
+            row.IconMissing = icon == null && row.IconUrl != null;
+            if (icon != null) PaintPicture(g, icon, box, 5, IconCrop);
+            else Draw.RoundedBox(g, box, 5, Theme.Canvas, Color.Empty);
+            if (row.Tick < 1)   // left out: the picture steps back
+                Draw.RoundedBox(g, box, 5, Color.FromArgb((int)((1 - row.Tick) * 110), Theme.SurfaceAlt), Color.Empty);
+
+            bool stack = row.Count > 1;
+            int right = bounds.Right - (stack ? StepperWidth + 12 : 10);
+            var text = Rectangle.FromLTRB(box.Right + 10, bounds.Y + 6, right, bounds.Y + 26);
+            Draw.Text(g, row.Name, Theme.CardStrongFont, text, Theme.Mix(Theme.TextMuted, Theme.TextPrimary, row.Tick));
+            Draw.Text(g, row.Detail, Theme.CardFont, new Rectangle(text.X, bounds.Y + 25, text.Width, 18), Theme.TextMuted);
+            if (stack) PaintStepper(g, row, new Rectangle(bounds.Right - 6 - StepperWidth, bounds.Y + 12, StepperWidth, bounds.Height - 24), index == Hovered ? hotStep : 0);
+        }
+
+        private static void PaintStepper(Graphics g, Row row, Rectangle area, int hot)
+        {
+            Draw.RoundedBox(g, area, 5, Theme.Canvas, Color.Empty);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var half = new Rectangle(side < 0 ? area.X : area.Right - StepWidth, area.Y, StepWidth, area.Height);
+                bool possible = side < 0 ? row.Amount > 0 : row.Amount < row.Count;
+                if (hot == side && possible) Draw.RoundedBox(g, half, 5, Theme.SurfacePressed, Color.Empty);
+                int cx = half.X + half.Width / 2, cy = half.Y + half.Height / 2;
+                using (var pen = new Pen(possible ? Theme.TextPrimary : Theme.Hairline, 2))
+                {
+                    g.DrawLine(pen, cx - 4, cy, cx + 4, cy);
+                    if (side > 0) g.DrawLine(pen, cx, cy - 4, cx, cy + 4);
+                }
+            }
+            Draw.Text(g, row.Amount + " / " + row.Count, Theme.CardStrongFont, new Rectangle(area.X + StepWidth, area.Y, area.Width - StepWidth * 2, area.Height),
+                      row.Amount > 0 ? Theme.TextPrimary : Theme.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+
+        protected override void CellMouseMove(int index, Point at)
+        {
+            int step = StepAt(rows[index], at.X);
+            if (step == hotStep) return;
+            hotStep = step;
+            InvalidateCell(index);
+        }
+
+        protected override void CellChosen(int index, Point? at)
+        {
+            var row = rows[index];
+            int step = at == null ? 0 : StepAt(row, at.Value.X);
+            if (step != 0) SetAmount(row, row.Amount + step);
+            else SetAmount(row, row.Amount > 0 ? 0 : row.Count);
+        }
+
+        protected override bool CellKey(int index, KeyEventArgs e)
+        {
+            var row = rows[index];
+            if (e.KeyCode == Keys.Add || e.KeyCode == Keys.Oemplus) { SetAmount(row, row.Amount + 1); return true; }
+            if (e.KeyCode == Keys.Subtract || e.KeyCode == Keys.OemMinus) { SetAmount(row, row.Amount - 1); return true; }
+
+            int digit = e.KeyCode >= Keys.D0 && e.KeyCode <= Keys.D9 ? e.KeyCode - Keys.D0
+                      : e.KeyCode >= Keys.NumPad0 && e.KeyCode <= Keys.NumPad9 ? e.KeyCode - Keys.NumPad0 : -1;
+            if (digit < 0 || e.Control) return false;
+            int now = Environment.TickCount;
+            typed = now - typedAt < 1200 && typed.Length < 7 ? typed + digit : digit.ToString();   // digits typed in a row form one number
+            typedAt = now;
+            SetAmount(row, long.Parse(typed));
+            return true;
         }
     }
 }

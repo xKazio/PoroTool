@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -35,108 +34,46 @@ namespace PoroTool
         {
             var token = viewCts.Token;
             var rows = new List<FriendRow>();
-            bool suppressChecks = false;
             bool busy = false;
 
             // ----- controls -----
 
-            var listView = new ListView
+            var table = new RowTable { Dock = DockStyle.Fill, CheckBoxes = true, Sortable = true, AccessibleName = "Friends", TabIndex = 1, Message = "Loading friends..." };
+            table.AddColumn("Friend", 220, 3);
+            table.AddColumn("Status", 160, 2);
+            table.AddColumn("Note", 120, 3);
+
+            var search = new SearchField("Search friends...", 220);
+            var searchTextBox = search.Box;
+
+            Button MakeButton(string text, int width)
             {
-                Dock = DockStyle.Fill,
-                View = View.Details,
-                CheckBoxes = true,
-                FullRowSelect = true,
-                MultiSelect = false,
-                HeaderStyle = ColumnHeaderStyle.Clickable
-            };
-            Theme.StyleListView(listView);
-            listView.Columns.Add("Friend", 260);
-            listView.Columns.Add("Status", 150);
-            listView.Columns.Add("Note", 170);
+                var button = new PoroButton { Text = text, Size = new Size(width, 30) };
+                Theme.StyleButton(button);
+                return button;
+            }
+            var refreshButton = MakeButton("Refresh", 80);
+            var selectAllButton = MakeButton("Select all", 86);
+            var selectNoneButton = MakeButton("Select none", 96);
 
-            var sorter = new FriendRowComparer();
-            listView.ListViewItemSorter = sorter;
-            listView.ColumnClick += (s, e) =>
-            {
-                if (sorter.Column == e.Column) sorter.Ascending = !sorter.Ascending;
-                else { sorter.Column = e.Column; sorter.Ascending = true; }
-                listView.Sort();
-            };
+            var topBar = new BarPanel(DockStyle.Top) { TabIndex = 0 };
+            topBar.AddLeft(BarPanel.Title("Friends cleanup"), search, selectAllButton, selectNoneButton)
+                  .SetFill(BarPanel.Note("Ticks stay while you search. Select all takes only the search results."))
+                  .AddRight(refreshButton);
 
-            var topBar = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoSize = true
-            };
+            var countLabel = BarPanel.Note("Selected 0 of 0");
 
-            var searchTextBox = new TextBox { Width = 220, Margin = new Padding(0, 0, 8, 0) };
-            Theme.StyleTextBox(searchTextBox);
+            var unfriendButton = new PoroButton { Text = "Unfriend selected", Size = new Size(150, 32), Enabled = false };
+            Theme.StyleDangerButton(unfriendButton);
+            var blockButton = new PoroButton { Text = "Block selected", Size = new Size(130, 32), Enabled = false };
+            Theme.StyleDangerButton(blockButton);
 
-            var refreshButton = new PoroButton { Text = "Refresh", Size = new Size(90, 27), Margin = new Padding(0, 0, 8, 0) };
-            Theme.StyleButton(refreshButton);
-            refreshButton.TextAlign = ContentAlignment.MiddleCenter;
-            refreshButton.Padding = Padding.Empty;
+            var bottomBar = new BarPanel(DockStyle.Bottom) { TabIndex = 2 };
+            bottomBar.SetFill(countLabel).AddRight(unfriendButton, blockButton);
 
-            var selectAllButton = new PoroButton { Text = "Select all", Size = new Size(90, 27), Margin = new Padding(0, 0, 8, 0) };
-            Theme.StyleButton(selectAllButton);
-            selectAllButton.TextAlign = ContentAlignment.MiddleCenter;
-            selectAllButton.Padding = Padding.Empty;
-
-            var selectNoneButton = new PoroButton { Text = "Select none", Size = new Size(90, 27), Margin = new Padding(0) };
-            Theme.StyleButton(selectNoneButton);
-            selectNoneButton.TextAlign = ContentAlignment.MiddleCenter;
-            selectNoneButton.Padding = Padding.Empty;
-
-            var searchRow = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                WrapContents = false,
-                Margin = new Padding(0, 0, 0, 8)
-            };
-            searchRow.Controls.Add(searchTextBox);
-            searchRow.Controls.Add(refreshButton);
-            searchRow.Controls.Add(selectAllButton);
-            searchRow.Controls.Add(selectNoneButton);
-
-            topBar.Controls.Add(MakeHeading("Friends cleanup"));
-            topBar.Controls.Add(MakeMutedLabel("Tick the friends to remove, then unfriend or block them in one go. Selection survives searching; Select all only takes the search results.", 460));
-            topBar.Controls.Add(searchRow);
-
-            var countLabel = new Label
-            {
-                AutoSize = true,
-                Font = Theme.RowFont,
-                ForeColor = Theme.TextMuted,
-                Margin = new Padding(0, 8, 16, 0),
-                Text = "Selected 0 of 0"
-            };
-
-            var unfriendButton = new PoroButton { Text = "Unfriend selected", Size = new Size(170, 34), Margin = new Padding(0, 0, 8, 0), Enabled = false };
-            Theme.StylePrimaryButton(unfriendButton);
-
-            var blockButton = new PoroButton { Text = "Block selected", Size = new Size(170, 34), Margin = new Padding(0), Enabled = false };
-            Theme.StylePrimaryButton(blockButton);
-            blockButton.ForeColor = Theme.Error;
-            blockButton.FlatAppearance.BorderColor = Theme.Error;
-
-            var bottomBar = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Bottom,
-                WrapContents = false,
-                AutoSize = true,
-                Padding = new Padding(0, 8, 0, 0)
-            };
-            bottomBar.Controls.Add(countLabel);
-            bottomBar.Controls.Add(unfriendButton);
-            bottomBar.Controls.Add(blockButton);
-
-            panel.Controls.Add(listView);
+            panel.Controls.Add(table);
             panel.Controls.Add(bottomBar);
             panel.Controls.Add(topBar);
-            SetPlaceholder(searchTextBox, "Search friends...");
 
             // ----- helpers -----
 
@@ -151,42 +88,39 @@ namespace PoroTool
             {
                 busy = value;
                 refreshButton.Enabled = selectAllButton.Enabled = selectNoneButton.Enabled =
-                    listView.Enabled = !value;
+                    table.Enabled = !value;
                 UpdateCounts();
             }
 
-            void FillList()
+            void FillList(Refill how)
             {
                 string filter = searchTextBox.Text.Trim();
-                suppressChecks = true;
-                listView.BeginUpdate();
-                listView.Items.Clear();
-                foreach (var row in rows)
-                {
-                    if (filter.Length > 0 &&
-                        row.Display.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0 &&
-                        row.Note.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var shown = rows.Where(row => filter.Length == 0 ||
+                    row.Display.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    row.Note.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+                shown.Sort((a, b) => CompareFriends(a, b, table.SortColumn, table.SortAscending));
 
-                    var item = new ListViewItem(new[] { row.Display, FriendlyAvailability(row.Availability, row.LastSeenMs), row.Note })
-                    {
-                        Tag = row,
-                        Checked = row.Selected
-                    };
-                    listView.Items.Add(item);
-                }
-                listView.Sort();
-                listView.EndUpdate();
-                suppressChecks = false;
+                table.Message = rows.Count == 0 ? "No friends here." : "No friend matches the search.";
+                table.SetRows(shown.ConvertAll(row => new RowTable.Row
+                {
+                    Cells = new[] { row.Display, FriendlyAvailability(row.Availability, row.LastSeenMs), row.Note },
+                    Colors = new Color?[] { null, AvailabilityColor(row.Availability), null },
+                    IconUrl = ProfileIconUrl + row.Icon + ".jpg",
+                    Checked = row.Selected,
+                    Tag = row
+                }), how);
                 UpdateCounts();
             }
 
             async Task LoadFriendsAsync()
             {
                 SetStatus("Loading friends...");
+                if (rows.Count == 0) table.Message = "Loading friends...";
                 try
                 {
                     if (!(await league.Get("/lol-chat/v1/friends") is JsonArray friends))
                     {
+                        if (!table.IsDisposed) table.Message = "Couldn't read the friends list.";
                         SetStatus("Could not read the friends list.", StatusKind.Error);
                         return;
                     }
@@ -217,14 +151,17 @@ namespace PoroTool
                     }
                     loaded.Sort((a, b) => string.Compare(a.Display, b.Display, StringComparison.OrdinalIgnoreCase));
 
-                    if (token.IsCancellationRequested || listView.IsDisposed) return;
+                    if (token.IsCancellationRequested || table.IsDisposed) return;
 
+                    bool first = rows.Count == 0;
                     rows = loaded;
-                    FillList();
+                    FillList(first ? Refill.Arrive : Refill.KeepPlace);
                     SetStatus(rows.Count + " friends loaded.", StatusKind.Success);
                 }
                 catch (Exception ex)
                 {
+                    if (table.IsDisposed) return;
+                    table.Message = "Couldn't load your friends.";
                     SetStatus("Loading friends failed: " + ex.Message, StatusKind.Error);
                 }
             }
@@ -296,7 +233,7 @@ namespace PoroTool
                 }
                 finally
                 {
-                    if (!listView.IsDisposed) SetBusy(false);
+                    if (!table.IsDisposed) SetBusy(false);
                 }
 
                 string verb = block ? "Blocked " : "Removed ";
@@ -304,20 +241,20 @@ namespace PoroTool
                     ? verb + done + " friend(s)."
                     : verb + done + " friend(s), " + failed + " failed.", failed == 0 ? StatusKind.Success : StatusKind.Error);
 
-                if (!token.IsCancellationRequested && !listView.IsDisposed)
+                if (!token.IsCancellationRequested && !table.IsDisposed)
                     await LoadFriendsAsync();
             }
 
             // ----- events -----
 
-            listView.ItemChecked += (s, e) =>
+            table.CheckedChanged += item =>
             {
-                if (suppressChecks || !(e.Item.Tag is FriendRow row)) return;
-                row.Selected = e.Item.Checked;
+                ((FriendRow)item.Tag).Selected = item.Checked;
                 UpdateCounts();
             };
+            table.SortChanged += () => FillList(Refill.Swap);
 
-            searchTextBox.TextChanged += (s, e) => FillList();
+            searchTextBox.TextChanged += (s, e) => FillList(Refill.Swap);
 
             refreshButton.Click += async (s, e) =>
             {
@@ -328,15 +265,15 @@ namespace PoroTool
             selectAllButton.Click += (s, e) =>
             {
                 // Applies to the visible (filtered) items only, on purpose.
-                foreach (ListViewItem item in listView.Items)
+                foreach (var item in table.Rows)
                     ((FriendRow)item.Tag).Selected = true;
-                FillList();
+                FillList(Refill.KeepPlace);
             };
 
             selectNoneButton.Click += (s, e) =>
             {
                 foreach (var row in rows) row.Selected = false;
-                FillList();
+                FillList(Refill.KeepPlace);
             };
 
             unfriendButton.Click += async (s, e) => await RemoveSelectedAsync(block: false);
@@ -371,33 +308,30 @@ namespace PoroTool
             }
         }
 
-        private sealed class FriendRowComparer : IComparer
+        private static Color AvailabilityColor(string availability)
         {
-            public int Column;
-            public bool Ascending = true;
-
-            public int Compare(object x, object y)
+            switch (availability)
             {
-                var a = (FriendRow)((ListViewItem)x).Tag;
-                var b = (FriendRow)((ListViewItem)y).Tag;
-
-                int result;
-                switch (Column)
-                {
-                    case 1: result = OfflineRank(a).CompareTo(OfflineRank(b)); break;
-                    case 2: result = string.Compare(a.Note, b.Note, StringComparison.OrdinalIgnoreCase); break;
-                    default: result = 0; break;
-                }
-                if (result == 0)
-                    result = string.Compare(a.Display, b.Display, StringComparison.OrdinalIgnoreCase);
-                return Ascending ? result : -result;
+                case "chat": return Theme.Success;
+                case "away": return Theme.Warning;
+                case "dnd": case "mobile": return Theme.Info;
+                default: return Theme.TextMuted;
             }
+        }
 
-            // Online states first, then the most recently seen.
-            private static long OfflineRank(FriendRow row)
-            {
-                return row.Availability != "offline" && row.Availability.Length > 0 ? long.MinValue : -row.LastSeenMs;
-            }
+        private static int CompareFriends(FriendRow a, FriendRow b, int column, bool ascending)
+        {
+            int result = column == 1 ? OfflineRank(a).CompareTo(OfflineRank(b))
+                       : column == 2 ? string.Compare(a.Note, b.Note, StringComparison.OrdinalIgnoreCase) : 0;
+            if (result == 0)
+                result = string.Compare(a.Display, b.Display, StringComparison.OrdinalIgnoreCase);
+            return ascending ? result : -result;
+        }
+
+        // Online states first, then the most recently seen.
+        private static long OfflineRank(FriendRow row)
+        {
+            return row.Availability != "offline" && row.Availability.Length > 0 ? long.MinValue : -row.LastSeenMs;
         }
     }
 }

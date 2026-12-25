@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace PoroTool
@@ -17,71 +18,51 @@ namespace PoroTool
         private TextBox backgroundSearchBox;
         private Button backgroundBackButton;
         private Label backgroundTitleLabel;
+        private BarPanel backgroundBar;
         private System.Windows.Forms.Timer backgroundSearchTimer;
+
+        // As large as the tiles get, so they are only ever scaled down.
+        private const int ChampionPicture = 112;
+        private static readonly Size SplashPicture = new Size(320, 189);
 
         private string backgroundVersion;
         private List<DataDragon.ChampionEntry> backgroundChampions;
         private DataDragon.ChampionEntry backgroundSelectedChampion; // null while picking a champion
         private CancellationTokenSource backgroundGridCts;
+        private int backgroundRequest;       // goes up with every grid asked for; an older one that arrives late is dropped
 
         private void BuildBackgroundView(Panel panel)
         {
             backgroundSelectedChampion = null;
             backgroundChampions = null;
 
-            backgroundGrid = new TileGrid
-            {
-                Dock = DockStyle.Fill,
-                BackColor = Theme.Canvas,
-                CaptionFont = Theme.StatusFont,
-                CaptionColor = Theme.TextPrimary,
-                PlaceholderColor = Theme.SurfaceHover,
-                HoverColor = Theme.SurfaceHover
-            };
+            backgroundGrid = new TileGrid { Dock = DockStyle.Fill, AccessibleName = "Champions and skins", TabIndex = 1, Message = "Loading champions..." };
             backgroundGrid.TileClicked += tile => ((Action)tile.Tag)();
 
-            var topBar = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                Height = 38,
-                WrapContents = false
-            };
-
-            backgroundSearchBox = new TextBox { Width = 220, Margin = new Padding(0, 4, 8, 0) };
-            Theme.StyleTextBox(backgroundSearchBox);
-            SetPlaceholder(backgroundSearchBox, "Search...");
+            var search = new SearchField("Search...", 220);
+            backgroundSearchBox = search.Box;
             backgroundSearchBox.TextChanged += (s, e) =>
             {
                 backgroundSearchTimer.Stop();
                 backgroundSearchTimer.Start();
             };
 
-            backgroundBackButton = new PoroButton
-            {
-                Text = "← Champions",
-                Size = new Size(120, 28),
-                Margin = new Padding(0, 2, 8, 0),
-                Visible = false
-            };
+            backgroundBackButton = new PoroButton { Text = "All champions", Size = new Size(116, 30) };
             Theme.StyleButton(backgroundBackButton);
             backgroundBackButton.Click += (s, e) =>
             {
                 ClearBackgroundSearchSilently();
-                ShowChampionGrid("");
+                backgroundGrid.Focus();      // the button goes away; keep the keyboard in the view
+                ShowChampionGrid("", Refill.Arrive);
             };
 
-            backgroundTitleLabel = new Label
-            {
-                Text = "Pick a champion",
-                AutoSize = true,
-                Font = Theme.RowHeaderFont,
-                ForeColor = Theme.TextMuted,
-                Margin = new Padding(4, 8, 0, 0)
-            };
+            backgroundTitleLabel = BarPanel.Note();
+            backgroundTitleLabel.Font = Theme.RowHeaderFont;
+            backgroundTitleLabel.ForeColor = Theme.TextPrimary;
 
-            topBar.Controls.Add(backgroundSearchBox);
-            topBar.Controls.Add(backgroundBackButton);
-            topBar.Controls.Add(backgroundTitleLabel);
+            backgroundBar = new BarPanel(DockStyle.Top) { TabIndex = 0 };
+            backgroundBar.AddLeft(search, backgroundBackButton).SetFill(backgroundTitleLabel);
+            ShowBackgroundTitle(null);
 
             if (backgroundSearchTimer == null)
             {
@@ -91,15 +72,21 @@ namespace PoroTool
                     backgroundSearchTimer.Stop();
                     if (backgroundGrid == null || backgroundGrid.IsDisposed) return;
 
-                    if (backgroundSelectedChampion == null) ShowChampionGrid(backgroundSearchBox.Text);
-                    else ShowSkinGrid(backgroundSelectedChampion, backgroundSearchBox.Text);
+                    if (backgroundSelectedChampion == null) ShowChampionGrid(backgroundSearchBox.Text, Refill.Swap);
+                    else ShowSkinGrid(backgroundSelectedChampion, backgroundSearchBox.Text, Refill.Swap);
                 };
             }
 
             panel.Controls.Add(backgroundGrid);
-            panel.Controls.Add(topBar);
+            panel.Controls.Add(backgroundBar);
 
             InitBackgroundView(viewCts.Token);
+        }
+
+        private void ShowBackgroundTitle(DataDragon.ChampionEntry champion)
+        {
+            backgroundBar.SetShown(backgroundBackButton, champion != null);
+            backgroundTitleLabel.Text = champion == null ? "Pick a champion, then a skin" : champion.Name + " - pick a skin";
         }
 
         private async void InitBackgroundView(CancellationToken token)
@@ -107,18 +94,21 @@ namespace PoroTool
             SetStatus("Loading champions from Data Dragon...");
             try
             {
-                backgroundVersion = await DataDragon.GetVersionAsync();
-                backgroundChampions = await DataDragon.GetChampionsAsync();
+                // On a worker: a first web request can spend a while looking for a proxy before it even starts.
+                (backgroundVersion, backgroundChampions) = await Task.Run(async () =>
+                    (await DataDragon.GetVersionAsync().ConfigureAwait(false), await DataDragon.GetChampionsAsync().ConfigureAwait(false)));
             }
             catch (Exception ex)
             {
+                if (token.IsCancellationRequested || backgroundGrid.IsDisposed) return;
+                backgroundGrid.Message = "Couldn't load the champions.";
                 SetStatus("Loading champion data failed: " + ex.Message, StatusKind.Error);
                 return;
             }
 
             if (token.IsCancellationRequested || backgroundGrid.IsDisposed) return;
-            ShowChampionGrid("");
-            SetStatus("Pick a champion, then a skin to use as your profile background.");
+            ShowChampionGrid(backgroundSearchBox.Text, Refill.Arrive);
+            SetStatus("The skin you pick becomes your profile background.");
         }
 
         private CancellationToken NewBackgroundGridToken()
@@ -134,21 +124,21 @@ namespace PoroTool
             backgroundSearchTimer.Stop();
         }
 
-        private void SetBackgroundTiles(List<TileGrid.Tile> tiles, Size tileSize, Size imageSize)
+        private void SetBackgroundTiles(List<TileGrid.Tile> tiles, int minTileWidth, Size picture, Refill how)
         {
-            backgroundGrid.SetTiles(tiles, tileSize, imageSize);
+            backgroundGrid.SetTiles(tiles, minTileWidth, picture, how);
             // Safe now: no tile shows an old splash any more and the grid
             // token is cancelled, so late loads won't touch freed images.
             ImageCache.ClearSplashCache();
         }
 
-        private void ShowChampionGrid(string filter)
+        private void ShowChampionGrid(string filter, Refill how)
         {
             if (backgroundChampions == null) return;
 
+            backgroundRequest++;
             backgroundSelectedChampion = null;
-            backgroundBackButton.Visible = false;
-            backgroundTitleLabel.Text = "Pick a champion";
+            ShowBackgroundTitle(null);
 
             var token = NewBackgroundGridToken();
             filter = filter.Trim();
@@ -166,10 +156,11 @@ namespace PoroTool
                 var tile = new TileGrid.Tile { Caption = champion.Name, Tag = (Action)(() => OpenSkinGrid(captured)) };
                 tiles.Add(tile);
                 loads.Add(() => LoadTileImage(tile, DataDragon.ChampionIconUrl(backgroundVersion, captured.Alias),
-                                              96, 96, splash: false, token));
+                                              ChampionPicture, ChampionPicture, splash: false, token));
             }
 
-            SetBackgroundTiles(tiles, new Size(104, 132), new Size(96, 96));
+            backgroundGrid.Message = "No champion matches the search.";
+            SetBackgroundTiles(tiles, 100, new Size(ChampionPicture, ChampionPicture), how);
 
             foreach (var load in loads) load();
         }
@@ -177,27 +168,40 @@ namespace PoroTool
         private void OpenSkinGrid(DataDragon.ChampionEntry champion)
         {
             ClearBackgroundSearchSilently();
-            ShowSkinGrid(champion, "");
+            ShowSkinGrid(champion, "", Refill.Arrive);
         }
 
-        private async void ShowSkinGrid(DataDragon.ChampionEntry champion, string filter)
+        private async void ShowSkinGrid(DataDragon.ChampionEntry champion, string filter, Refill how)
         {
+            int request = ++backgroundRequest;
+            var grid = backgroundGrid;
             backgroundSelectedChampion = champion;
-            backgroundBackButton.Visible = true;
-            backgroundTitleLabel.Text = champion.Name;
+            ShowBackgroundTitle(champion);
 
             List<DataDragon.SkinEntry> skins;
             try
             {
-                skins = await DataDragon.GetSkinsAsync(champion);
+                var loading = Task.Run(() => DataDragon.GetSkinsAsync(champion));
+                // Known skins are there at once; only a real wait clears the grid.
+                if (how == Refill.Arrive && await Task.WhenAny(loading, Task.Delay(120)) != loading && request == backgroundRequest && !grid.IsDisposed)
+                {
+                    NewBackgroundGridToken();
+                    SetBackgroundTiles(new List<TileGrid.Tile>(), 230, SplashPicture, Refill.Swap);
+                    grid.Message = "Loading skins...";
+                }
+                skins = await loading;
             }
             catch (Exception ex)
             {
+                if (request != backgroundRequest || grid.IsDisposed) return;
+                NewBackgroundGridToken();
+                SetBackgroundTiles(new List<TileGrid.Tile>(), 230, SplashPicture, Refill.Swap);
+                grid.Message = "Couldn't load the skins.";
                 SetStatus("Loading skins failed: " + ex.Message, StatusKind.Error);
                 return;
             }
 
-            if (backgroundGrid.IsDisposed || backgroundSelectedChampion != champion) return;
+            if (request != backgroundRequest || grid != backgroundGrid || grid.IsDisposed) return;
 
             var token = NewBackgroundGridToken();
             filter = filter.Trim();
@@ -212,10 +216,11 @@ namespace PoroTool
                 var tile = new TileGrid.Tile { Caption = skin.Name, Tag = (Action)(() => SetProfileBackground(captured)) };
                 tiles.Add(tile);
                 loads.Add(() => LoadTileImage(tile, DataDragon.SplashUrl(champion.Alias, captured.Num),
-                                              256, 151, splash: true, token));
+                                              SplashPicture.Width, SplashPicture.Height, splash: true, token));
             }
 
-            SetBackgroundTiles(tiles, new Size(264, 186), new Size(256, 151));
+            grid.Message = "No skin matches the search.";
+            SetBackgroundTiles(tiles, 230, SplashPicture, how);
 
             foreach (var load in loads) load();
         }
@@ -236,8 +241,7 @@ namespace PoroTool
 
             var grid = backgroundGrid;
             if (image == null || token.IsCancellationRequested || grid == null || grid.IsDisposed) return;
-            tile.Image = image;
-            grid.InvalidateTile(tile);
+            grid.SetImage(tile, image);
         }
 
         private async void SetProfileBackground(DataDragon.SkinEntry skin)

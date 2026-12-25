@@ -42,51 +42,28 @@ namespace PoroTool
         {
             var token = viewCts.Token;
 
-            var listView = new ListView
-            {
-                Dock = DockStyle.Fill,
-                View = View.Details,
-                FullRowSelect = true,
-                MultiSelect = false,
-                HeaderStyle = ColumnHeaderStyle.Nonclickable
-            };
-            Theme.StyleListView(listView);
-            listView.Columns.Add("Champion", 220);
-            listView.Columns.Add("Blue Essence", 110);
-            listView.Columns.Add("", 220);
+            var table = new RowTable { Dock = DockStyle.Fill, AccessibleName = "Missing champions", TabIndex = 1, Message = "Loading the champion shop..." };
+            table.AddColumn("Champion", 220, 2);
+            table.AddColumn("Blue Essence", 120, 1);
+            table.AddColumn("Plan", 200, 2);
 
-            var top = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(0, 0, 0, 8)
-            };
-            top.Controls.Add(MakeHeading("Buy missing champions"));
-            top.Controls.Add(MakeMutedLabel("Buys every champion you don't own with Blue Essence, cheapest first, until the essence runs out. " +
-                                            "The ones you can't afford are left alone. Never spends RP.", 460));
+            var summary = BarPanel.Note("Loading...");
+            summary.TextAlign = ContentAlignment.MiddleRight;
+            var topBar = new BarPanel(DockStyle.Top) { TabIndex = 0 };
+            topBar.AddLeft(BarPanel.Title("Buy missing champions")).SetFill(summary);
 
-            var summary = new Label
-            {
-                AutoSize = true,
-                Font = Theme.SectionFont,
-                ForeColor = Theme.TextMuted,
-                Margin = new Padding(2, 4, 0, 8),
-                Text = "Loading..."
-            };
-            top.Controls.Add(summary);
-
-            var buyButton = new PoroButton { Text = "Buy", Size = new Size(260, 36), Margin = new Padding(0, 0, 0, 4), Enabled = false };
+            var buyButton = new PoroButton { Text = "Buy", Size = new Size(250, 32), Enabled = false };
             Theme.StylePrimaryButton(buyButton);
-            top.Controls.Add(buyButton);
+            var bottomBar = new BarPanel(DockStyle.Bottom) { TabIndex = 2 };
+            bottomBar.SetFill(BarPanel.Note("Cheapest first, until the Blue Essence runs out. Never spends RP.")).AddRight(buyButton);
 
-            panel.Controls.Add(listView);
-            panel.Controls.Add(top);
+            panel.Controls.Add(table);
+            panel.Controls.Add(bottomBar);
+            panel.Controls.Add(topBar);
 
             List<ChampionOffer> missing = null;
             long essence = 0;
+            bool firstLoad = true;
 
             async Task Reload()
             {
@@ -95,10 +72,11 @@ namespace PoroTool
                 try
                 {
                     (missing, essence) = await LoadMissingChampionsAsync();
-                    if (token.IsCancellationRequested || listView.IsDisposed) return;
+                    if (token.IsCancellationRequested || table.IsDisposed) return;
 
                     var plan = PlanPurchases(missing, essence);
-                    FillBuyList(listView, missing, plan);
+                    FillBuyList(table, missing, plan, firstLoad ? Refill.Arrive : Refill.KeepPlace);
+                    firstLoad = false;
 
                     long cost = plan.Sum(c => c.Price);
                     summary.Text = missing.Count == 0
@@ -113,7 +91,9 @@ namespace PoroTool
                 catch (Exception ex)
                 {
                     if (summary.IsDisposed) return;
-                    summary.Text = "Couldn't load the champion shop.";
+                    summary.Text = "";
+                    table.SetRows(new List<RowTable.Row>(), Refill.Swap);
+                    table.Message = "Couldn't load the champion shop.";
                     SetStatus("Loading the champion shop failed: " + ex.Message, StatusKind.Error);
                 }
             }
@@ -139,13 +119,13 @@ namespace PoroTool
                 buyButton.Enabled = false;
                 try
                 {
-                    await BuyChampionsAsync(plan, listView);
+                    await BuyChampionsAsync(plan, table);
                 }
                 finally
                 {
                     buyingChampions = false;
                 }
-                if (!token.IsCancellationRequested && !listView.IsDisposed) await Reload();
+                if (!token.IsCancellationRequested && !table.IsDisposed) await Reload();
             };
 
             _ = Reload();
@@ -165,35 +145,31 @@ namespace PoroTool
             return plan;
         }
 
-        private void FillBuyList(ListView listView, List<ChampionOffer> missing, List<ChampionOffer> plan)
+        private void FillBuyList(RowTable table, List<ChampionOffer> missing, List<ChampionOffer> plan, Refill how)
         {
             var planned = new HashSet<long>(plan.Select(c => c.Id));
-            listView.BeginUpdate();
-            listView.Items.Clear();
-            foreach (var champion in missing.OrderBy(c => c.Price).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase))
+            table.Message = "You own every champion.";
+            table.SetRows(missing.OrderBy(c => c.Price).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase).Select(champion =>
             {
-                var item = new ListViewItem(new[]
+                bool affordable = planned.Contains(champion.Id);
+                return new RowTable.Row
                 {
-                    champion.Name,
-                    champion.Price.ToString("N0"),
-                    planned.Contains(champion.Id) ? "will be bought" : "not enough Blue Essence"
-                })
-                { Tag = champion.Id };
-                if (!planned.Contains(champion.Id)) item.ForeColor = Theme.TextMuted;
-                listView.Items.Add(item);
-            }
-            listView.EndUpdate();
+                    Cells = new[] { champion.Name, champion.Price.ToString("N0"), affordable ? "will be bought" : "not enough Blue Essence" },
+                    Colors = affordable ? new Color?[] { null, Theme.TextPrimary, Theme.TextPrimary } : new Color?[] { Theme.TextMuted, null, null },
+                    IconUrl = DataDragon.CommunityChampionIconUrl(champion.Id),
+                    Tag = champion.Id
+                };
+            }).ToList(), how);
         }
 
-        private static void SetBuyRowStatus(ListView listView, long championId, string text, Color color)
+        private static void SetBuyRowStatus(RowTable table, long championId, string text, Color color)
         {
-            if (listView.IsDisposed) return;
-            foreach (ListViewItem item in listView.Items)
+            if (table.IsDisposed) return;
+            foreach (var row in table.Rows)
             {
-                if (!(item.Tag is long id) || id != championId) continue;
-                item.SubItems[2].Text = text;
-                item.ForeColor = color;
-                item.EnsureVisible();
+                if (!(row.Tag is long id) || id != championId) continue;
+                table.SetCell(row, 2, text, color);
+                table.EnsureVisible(row);
                 return;
             }
         }
@@ -288,7 +264,7 @@ namespace PoroTool
             }
         }
 
-        private async Task BuyChampionsAsync(List<ChampionOffer> plan, ListView listView)
+        private async Task BuyChampionsAsync(List<ChampionOffer> plan, RowTable table)
         {
             int bought = 0, failed = 0;
             string lastError = "";
@@ -304,24 +280,24 @@ namespace PoroTool
                     essence = LongOf(wallet, "lol_blue_essence");
                 if (essence < champion.Price)
                 {
-                    SetBuyRowStatus(listView, champion.Id, "not enough Blue Essence", Theme.TextMuted);
+                    SetBuyRowStatus(table, champion.Id, "not enough Blue Essence", Theme.TextMuted);
                     continue;
                 }
 
                 SetStatus("Buying " + champion.Name + " (" + (i + 1) + "/" + plan.Count + ")...");
-                SetBuyRowStatus(listView, champion.Id, "buying...", Theme.TextPrimary);
+                SetBuyRowStatus(table, champion.Id, "buying...", Theme.TextPrimary);
 
                 var (ok, error) = await BuyChampionAsync(champion);
                 if (ok)
                 {
                     bought++;
-                    SetBuyRowStatus(listView, champion.Id, "bought", Theme.Success);
+                    SetBuyRowStatus(table, champion.Id, "bought", Theme.Success);
                 }
                 else
                 {
                     failed++;
                     lastError = error;
-                    SetBuyRowStatus(listView, champion.Id, "failed" + (error.Length > 0 ? ": " + error : ""), Theme.Error);
+                    SetBuyRowStatus(table, champion.Id, "failed" + (error.Length > 0 ? ": " + error : ""), Theme.Error);
                 }
 
                 await Task.Delay(400);   // don't hammer the store
