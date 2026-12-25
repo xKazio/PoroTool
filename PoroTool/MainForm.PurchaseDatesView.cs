@@ -26,7 +26,7 @@ namespace PoroTool
             var token = viewCts.Token;
             purchaseRows = null;
 
-            var table = new RowTable { Dock = DockStyle.Fill, Sortable = true, AccessibleName = "Owned champions", TabIndex = 1, Message = "Loading champions..." };
+            var table = new RowTable { Dock = DockStyle.Fill, Sortable = true, AccessibleName = "Owned champions", TabIndex = 1, BusyMessage = "Loading champions..." };
             table.AddColumn("Champion", 220, 1);
             table.AddColumn("Purchased", 220, 1);
             table.SortBy(1, true);
@@ -54,7 +54,6 @@ namespace PoroTool
 
         private async void LoadPurchaseDates(RowTable table, Action loaded, CancellationToken token)
         {
-            SetStatus("Loading champions...");
             void Fail(string message)
             {
                 if (token.IsCancellationRequested || table.IsDisposed) return;
@@ -99,7 +98,6 @@ namespace PoroTool
 
                 purchaseRows = rows;
                 loaded();
-                SetStatus(rows.Count + " owned champions loaded.", StatusKind.Success);
             }
             catch (Exception ex)
             {

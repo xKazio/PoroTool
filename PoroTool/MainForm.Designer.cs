@@ -20,7 +20,7 @@ namespace PoroTool
         /// </summary>
         private void InitializeComponent()
         {
-            this.header = new System.Windows.Forms.Panel();
+            this.header = new HeaderBar();
             this.tabStrip = new PoroTool.TabStrip();
             this.featurePanel = new System.Windows.Forms.Panel();
             this.statusStrip = new System.Windows.Forms.Panel();

@@ -50,6 +50,9 @@ namespace PoroTool
         private readonly Dictionary<string, Button> lootChips = new Dictionary<string, Button>();
         private int lootRequest;                  // goes up with every category click; older answers are dropped
         private bool processingLoot;
+        // The last answer: every category is in it, so changing between them doesn't wait.
+        private Dictionary<string, List<JsonObject>> lootCache;
+        private DateTime lootCacheUtc;
 
         private void BuildLootView(Panel panel)
         {
@@ -131,12 +134,16 @@ namespace PoroTool
             currentCategory = LootCategory.None;
             currentCategoryKey = null;
             foreach (var chip in lootChips) MarkSelected(chip.Value, chip.Key == categoryKey);
+            bool fresh = !afterProcessing && lootCache != null && DateTime.UtcNow - lootCacheUtc < TimeSpan.FromMinutes(1);
             if (!afterProcessing)
             {
-                ClearOutputPanel();
-                lootGrid.SetRows(new List<LootGrid.Row>(), Refill.Swap);
-                lootGrid.Message = "Loading...";
-                ShowChests(false);
+                if (!fresh)
+                {
+                    ClearOutputPanel();
+                    lootGrid.SetRows(new List<LootGrid.Row>(), Refill.Swap);
+                    lootGrid.BusyMessage = "Loading...";
+                    ShowChests(false);
+                }
                 FillProcessOptions(category);
             }
             UpdateLootSummary();
@@ -144,7 +151,8 @@ namespace PoroTool
             Dictionary<string, List<JsonObject>> loot;
             try
             {
-                loot = await ReadLoot();
+                loot = fresh ? lootCache : await ReadLoot();
+                if (!fresh) (lootCache, lootCacheUtc) = (loot, DateTime.UtcNow);
                 if (category == LootCategory.Chest && loot.TryGetValue(categoryKey, out var chests) && chests.Any(c => StringOf(c, "localizedName").Length == 0))
                     await LoadTranslationsFromCommunityDragon();
             }
@@ -183,13 +191,12 @@ namespace PoroTool
             }
 
             if (category == LootCategory.Chest) RenderChests(items, afterProcessing ? Refill.KeepPlace : Refill.Arrive);
-            else lootGrid.SetRows(items.ConvertAll(item => ToLootRow(item, use: !afterProcessing)), afterProcessing ? Refill.KeepPlace : Refill.Arrive);
+            else lootGrid.SetRows(items.ConvertAll(item => ToLootRow(item, use: !afterProcessing)), afterProcessing ? Refill.KeepPlace : fresh ? Refill.Swap : Refill.Arrive);
             ShowChests(category == LootCategory.Chest);
 
             currentCategory = category;
             currentCategoryKey = categoryKey;
             UpdateLootSummary();
-            if (!afterProcessing) SetStatus("Loaded.", StatusKind.Success);
         }
 
         private void ShowChests(bool chests)
@@ -445,6 +452,7 @@ namespace PoroTool
             if (craft == null || view != outputPanel || currentCategoryKey != key || !EnsureConnected()) return;
 
             processingLoot = true;
+            lootCache = null;
             processButton.Enabled = false;
             bool changed = false;
             try
@@ -749,6 +757,7 @@ namespace PoroTool
             {
                 rows[i].Index = i;
                 rows[i].Tick = rows[i].Amount > 0 ? 1 : 0;
+                if (i < 60) icons.Get(rows[i].IconUrl, IconSize, IconSize);   // before the first painting
             }
             ResetCells(rows.Count, how);
         }

@@ -90,7 +90,26 @@ namespace PoroTool
             {
                 if (message == value) return;
                 message = value ?? "";
+                messageNumber++;
                 if (Count == 0) Invalidate();
+            }
+        }
+
+        private int messageNumber;
+
+        /// <summary>A message for while something loads; answers that come at once never let it flash up.</summary>
+        public string BusyMessage
+        {
+            set
+            {
+                Message = "";
+                int mine = ++messageNumber;
+                _ = Later();
+                async System.Threading.Tasks.Task Later()
+                {
+                    await System.Threading.Tasks.Task.Delay(400);
+                    if (mine == messageNumber && !IsDisposed && Count == 0) Message = value;
+                }
             }
         }
 
@@ -709,6 +728,8 @@ namespace PoroTool
             {
                 rows[i].Index = i;
                 rows[i].Tick = rows[i].Checked ? 1 : 0;
+                // Asked for now, not when they are first painted: a tab prepared ahead opens with them.
+                if (i < 40) icons.Get(rows[i].IconUrl, IconSize, IconSize);
             }
             ResetCells(rows.Count, how);
         }
@@ -973,6 +994,13 @@ namespace PoroTool
 
             protected override void WndProc(ref Message m)
             {
+                // Windows clears a new text box in white first, which flashes up on a dark window.
+                if (m.Msg == 0x0014)
+                {
+                    using (var g = Graphics.FromHdc(m.WParam)) g.Clear(BackColor);
+                    m.Result = (IntPtr)1;
+                    return;
+                }
                 base.WndProc(ref m);
                 const int wmPaint = 0x000F, wmPrintClient = 0x0318;
                 if ((m.Msg != wmPaint && m.Msg != wmPrintClient) || TextLength > 0) return;

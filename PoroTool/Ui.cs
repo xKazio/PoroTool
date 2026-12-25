@@ -767,7 +767,8 @@ namespace PoroTool
     /// </summary>
     sealed class ViewReveal : Control
     {
-        private const int Rise = 14;
+        private const int Rise = 8;
+        private const double Veil = 0.55;   // it never starts from an empty window, that would blink
         private readonly Bitmap picture;
         private double progress;
 
@@ -787,7 +788,7 @@ namespace PoroTool
             var cover = new ViewReveal(picture) { Bounds = view.Bounds };
             view.Parent.Controls.Add(cover);
             cover.BringToFront();
-            Anim.Run(cover, 180, t => { cover.progress = t; cover.Invalidate(); }, Anim.EaseOut, done: cover.Dispose);
+            Anim.Run(cover, 140, t => { cover.progress = t; cover.Invalidate(); }, Anim.EaseOut, done: cover.Dispose);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -799,7 +800,7 @@ namespace PoroTool
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             g.DrawImageUnscaled(picture, 0, y);
             g.CompositingMode = CompositingMode.SourceOver;
-            int veil = (int)((1 - progress) * 255);
+            int veil = (int)((1 - progress) * Veil * 255);
             if (veil > 0) using (var fade = new SolidBrush(Color.FromArgb(veil, Theme.Canvas))) g.FillRectangle(fade, ClientRectangle);
         }
 

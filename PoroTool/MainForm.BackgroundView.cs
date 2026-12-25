@@ -36,7 +36,7 @@ namespace PoroTool
             backgroundSelectedChampion = null;
             backgroundChampions = null;
 
-            backgroundGrid = new TileGrid { Dock = DockStyle.Fill, AccessibleName = "Champions and skins", TabIndex = 1, Message = "Loading champions..." };
+            backgroundGrid = new TileGrid { Dock = DockStyle.Fill, AccessibleName = "Champions and skins", TabIndex = 1, BusyMessage = "Loading champions..." };
             backgroundGrid.TileClicked += tile => ((Action)tile.Tag)();
 
             var search = new SearchField("Search...", 220);
@@ -91,7 +91,6 @@ namespace PoroTool
 
         private async void InitBackgroundView(CancellationToken token)
         {
-            SetStatus("Loading champions from Data Dragon...");
             try
             {
                 // On a worker: a first web request can spend a while looking for a proxy before it even starts.
@@ -108,7 +107,6 @@ namespace PoroTool
 
             if (token.IsCancellationRequested || backgroundGrid.IsDisposed) return;
             ShowChampionGrid(backgroundSearchBox.Text, Refill.Arrive);
-            SetStatus("The skin you pick becomes your profile background.");
         }
 
         private CancellationToken NewBackgroundGridToken()
@@ -194,7 +192,7 @@ namespace PoroTool
                 {
                     NewBackgroundGridToken();
                     SetBackgroundTiles(new List<TileGrid.Tile>(), 230, SplashPicture, Refill.Swap);
-                    grid.Message = "Loading skins...";
+                    grid.BusyMessage = "Loading skins...";
                 }
                 skins = await loading;
             }

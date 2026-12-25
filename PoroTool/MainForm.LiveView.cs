@@ -98,6 +98,7 @@ namespace PoroTool
             if (phase == "ChampSelect") StartReveal();
             else StopReveal();
             roster.SetPhase(currentPhase);
+            FollowPhase(currentPhase);
 
             OnDodgePhase(currentPhase);
             UpdateLiveUi();
@@ -380,7 +381,7 @@ namespace PoroTool
             // The view goes away with everything on it; the tooltip isn't a control and needs telling.
             var tips = new DarkToolTip();
             var layout = new LiveLayout();
-            layout.Disposed += (s, e) => { tips.Dispose(); roster.Watched = false; };
+            layout.Disposed += (s, e) => { tips.Dispose(); HideLive(); };
 
             var toolbar = new LiveToolbar { LongText = "Dodge at last second", ShortText = "Last second" };
 
@@ -469,9 +470,18 @@ namespace PoroTool
             layout.Controls.AddRange(new Control[] { toolbar, liveBoard, liveBuildPanel });
             panel.Controls.Add(layout);
 
-            roster.Watched = true;
+            ShowLive();
+        }
+
+        private bool liveShown;
+
+        private void ShowLive()
+        {
+            liveShown = roster.Watched = true;
             ShowRoster();
         }
+
+        private void HideLive() => liveShown = roster.Watched = false;
 
         /// <summary>
         /// The roster has news, on any thread. Only the newest state counts,
@@ -493,7 +503,7 @@ namespace PoroTool
 
         private void ShowRoster()
         {
-            if (liveBoard == null || liveBoard.IsDisposed) return;
+            if (liveBoard == null || liveBoard.IsDisposed || !liveShown) return;   // drawn when the tab comes back
             var snapshot = roster.Current;
 
             // The build of your champion, from the moment it is locked in. The

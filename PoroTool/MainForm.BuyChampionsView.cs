@@ -42,12 +42,12 @@ namespace PoroTool
         {
             var token = viewCts.Token;
 
-            var table = new RowTable { Dock = DockStyle.Fill, AccessibleName = "Missing champions", TabIndex = 1, Message = "Loading the champion shop..." };
+            var table = new RowTable { Dock = DockStyle.Fill, AccessibleName = "Missing champions", TabIndex = 1, BusyMessage = "Loading the champion shop..." };
             table.AddColumn("Champion", 220, 2);
             table.AddColumn("Blue Essence", 120, 1);
             table.AddColumn("Plan", 200, 2);
 
-            var summary = BarPanel.Note("Loading...");
+            var summary = BarPanel.Note("");
             summary.TextAlign = ContentAlignment.MiddleRight;
             var topBar = new BarPanel(DockStyle.Top) { TabIndex = 0 };
             topBar.AddLeft(BarPanel.Title("Buy missing champions")).SetFill(summary);
@@ -68,7 +68,6 @@ namespace PoroTool
             async Task Reload()
             {
                 buyButton.Enabled = false;
-                summary.Text = "Loading...";
                 try
                 {
                     (missing, essence) = await LoadMissingChampionsAsync();
@@ -86,7 +85,6 @@ namespace PoroTool
                     buyButton.Text = plan.Count == 0 ? "Nothing affordable to buy"
                                    : "Buy " + plan.Count + " champion" + (plan.Count == 1 ? "" : "s") + " for " + cost.ToString("N0") + " BE";
                     buyButton.Enabled = plan.Count > 0 && !buyingChampions;
-                    SetStatus("Champion shop loaded.", StatusKind.Success);
                 }
                 catch (Exception ex)
                 {
@@ -122,6 +120,7 @@ namespace PoroTool
                 finally
                 {
                     buyingChampions = false;
+                    Drop(tabs.Find(t => t.Title == "Purchase dates"));   // there are new ones now
                 }
                 if (!token.IsCancellationRequested && !table.IsDisposed) await Reload();
             };

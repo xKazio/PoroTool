@@ -73,6 +73,9 @@ namespace PoroTool
             }
         }
 
+        /// <summary>Something is moving right now.</summary>
+        public static bool Busy => anyActive;
+
         // ---------- Running ----------
 
         /// <summary>

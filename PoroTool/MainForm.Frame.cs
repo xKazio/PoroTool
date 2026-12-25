@@ -93,15 +93,26 @@ namespace PoroTool
         private HeaderButton settingsButton;
 
         // Through the system, so Windows plays its own minimise and maximise animations.
-        private void SystemCommand(int command) => SendMessage(Handle, 0x0112, (IntPtr)command, IntPtr.Zero);
+        // Posted, not sent: Windows ignores these while a click still holds the mouse.
+        private void SystemCommand(int command) => PostMessage(Handle, 0x0112, (IntPtr)command, IntPtr.Zero);
 
         [DllImport("user32.dll")]
         private static extern bool IsZoomed(IntPtr window);
 
         [DllImport("user32.dll")]
-        private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+        private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
         private enum HeaderAction { Settings, Minimise, Maximise, Close }
+
+        /// <summary>Holds the header together; for the mouse it is the window's title bar.</summary>
+        private sealed class HeaderBar : Panel
+        {
+            protected override void WndProc(ref Message m)
+            {
+                base.WndProc(ref m);
+                if (m.Msg == WmNcHitTest) m.Result = (IntPtr)(-1);   // let the window underneath answer
+            }
+        }
 
         /// <summary>The poro in the corner; dragging it moves the window like the rest of the header.</summary>
         private sealed class HeaderLogo : Control
@@ -208,12 +219,9 @@ namespace PoroTool
                             g.DrawLine(pen, x, y + 5, x + 10, y + 5);
                             break;
                         case HeaderAction.Maximise:
-                            if (IsZoomed(FindForm().Handle))
-                            {
-                                g.DrawLines(pen, new[] { new PointF(x + 2, y + 2), new PointF(x + 2, y), new PointF(x + 10, y), new PointF(x + 10, y + 8), new PointF(x + 8, y + 8) });
-                                g.DrawRectangle(pen, x, y + 2, 8, 8);
-                            }
-                            else g.DrawPolygon(pen, new[] { new PointF(x + 3, y), new PointF(x + 10, y), new PointF(x + 10, y + 7), new PointF(x + 7, y + 10), new PointF(x, y + 10), new PointF(x, y + 3) });
+                            // Two windows, one behind the other.
+                            g.DrawLines(pen, new[] { new PointF(x + 3, y + 2), new PointF(x + 3, y), new PointF(x + 11, y), new PointF(x + 11, y + 8), new PointF(x + 9, y + 8) });
+                            g.DrawRectangle(pen, x, y + 3, 8, 8);
                             break;
                         case HeaderAction.Close:
                             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;

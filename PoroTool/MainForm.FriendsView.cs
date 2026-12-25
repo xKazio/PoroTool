@@ -30,6 +30,8 @@ namespace PoroTool
             public bool Selected;
         }
 
+        private bool removingFriends;
+
         private void BuildFriendsView(Panel panel)
         {
             var token = viewCts.Token;
@@ -38,7 +40,7 @@ namespace PoroTool
 
             // ----- controls -----
 
-            var table = new RowTable { Dock = DockStyle.Fill, CheckBoxes = true, Sortable = true, AccessibleName = "Friends", TabIndex = 1, Message = "Loading friends..." };
+            var table = new RowTable { Dock = DockStyle.Fill, CheckBoxes = true, Sortable = true, AccessibleName = "Friends", TabIndex = 1, BusyMessage = "Loading friends..." };
             table.AddColumn("Friend", 220, 3);
             table.AddColumn("Status", 160, 2);
             table.AddColumn("Note", 120, 3);
@@ -88,7 +90,7 @@ namespace PoroTool
 
             void SetBusy(bool value)
             {
-                busy = value;
+                busy = removingFriends = value;
                 refreshButton.Enabled = selectAllButton.Enabled = selectNoneButton.Enabled =
                     table.Enabled = !value;
                 UpdateCounts();
@@ -116,8 +118,7 @@ namespace PoroTool
 
             async Task LoadFriendsAsync()
             {
-                SetStatus("Loading friends...");
-                if (rows.Count == 0) table.Message = "Loading friends...";
+                if (rows.Count == 0) table.BusyMessage = "Loading friends...";
                 try
                 {
                     if (!(await league.Get("/lol-chat/v1/friends") is JsonArray friends))
@@ -157,9 +158,10 @@ namespace PoroTool
                     if (token.IsCancellationRequested || table.IsDisposed) return;
 
                     bool first = rows.Count == 0;
+                    var ticked = new HashSet<string>(rows.Where(r => r.Selected).Select(r => r.Id));
+                    foreach (var row in loaded) row.Selected = ticked.Contains(row.Id);
                     rows = loaded;
                     FillList(first ? Refill.Arrive : Refill.KeepPlace);
-                    SetStatus(Friends(rows.Count) + " loaded.", StatusKind.Success);
                 }
                 catch (Exception ex)
                 {

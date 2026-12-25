@@ -63,6 +63,7 @@ namespace PoroTool
             InitUpdates();
             ShowConnectionStatus();
             ShowTab(DevMode.StartTab.Length > 0 ? DevMode.StartTab : "Live");
+            InitPreparing();
         }
 
         private bool statusFromView;     // the message is about the open tab and goes when another one opens
