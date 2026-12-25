@@ -43,7 +43,7 @@ namespace PoroTool
                 Icon = Icon,
                 Text = "Poro Tool",
                 ContextMenuStrip = menu,
-                Visible = true
+                Visible = !DevMode.Active   // test runs get killed, and Windows would keep each one's icon
             };
             trayIcon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
             trayIcon.BalloonTipClicked += (s, e) =>
