@@ -689,6 +689,7 @@ namespace PoroTool
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (DragsWindow(e)) return;
             int tab = TabAt(e.Location), arrow = ArrowAt(e.Location);
             if (tab == hoverTab && arrow == hoverArrow) return;
             hoverTab = tab;
@@ -713,7 +714,27 @@ namespace PoroTool
             if (arrow != 0) { Page(arrow); return; }
             int tab = TabAt(e.Location);
             if (tab >= 0) TabClicked?.Invoke(tab);
+            pressedAt = PointToScreen(e.Location);
         }
+
+        private Point? pressedAt;
+
+        /// <summary>The tabs cover most of the title bar, so the window can be dragged by them too.</summary>
+        private bool DragsWindow(MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) pressedAt = null;
+            if (pressedAt == null) return false;
+            var moved = PointToScreen(e.Location);
+            if (Math.Abs(moved.X - pressedAt.Value.X) < 6 && Math.Abs(moved.Y - pressedAt.Value.Y) < 6) return false;
+
+            pressedAt = null;
+            Capture = false;
+            SendMessage(FindForm().Handle, 0x00A1, (IntPtr)2, IntPtr.Zero);   // as if the title bar had been pressed
+            return true;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
