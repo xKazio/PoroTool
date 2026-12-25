@@ -91,7 +91,7 @@ namespace PoroTool
 
         private async Task UpdateDiscordPresence()
         {
-            if (!liveSettings.DiscordEnabled || discordUpdating) return;
+            if (!liveSettings.DiscordEnabled || discordUpdating || DevMode.Active) return;
             discordUpdating = true;
 
             try

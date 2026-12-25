@@ -254,7 +254,7 @@ namespace PoroTool
             string region = roster.Region.Length == 0 ? "na" : roster.Region;
             try
             {
-                Process.Start(MultiSearch.Build(liveSettings.Provider, region, names));
+                if (!DevMode.Active) Process.Start(MultiSearch.Build(liveSettings.Provider, region, names));
                 SetStatusSafe(done, StatusKind.Success);
             }
             catch (Exception ex)
@@ -350,7 +350,7 @@ namespace PoroTool
         private void BuildLiveView(Panel panel)
         {
             // The view goes away with everything on it; the tooltip isn't a control and needs telling.
-            var tips = new LiveToolTip();
+            var tips = new DarkToolTip();
             var layout = new LiveLayout();
             layout.Disposed += (s, e) => { tips.Dispose(); roster.Watched = false; };
 

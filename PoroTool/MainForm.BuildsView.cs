@@ -635,7 +635,7 @@ namespace PoroTool
     sealed class ChampionPicker : Panel
     {
         private readonly SearchBox search = new SearchBox { TabIndex = 0, AccessibleName = "Search champion" };
-        private readonly ChampionList list = new ChampionList { TabIndex = 1 };
+        private readonly ChampionBrowser list = new ChampionBrowser { TabIndex = 1 };
 
         /// <summary>The user chose a champion, by mouse or keyboard.</summary>
         public event Action<long> Picked;
@@ -736,7 +736,7 @@ namespace PoroTool
     /// Champion icons and names, painted: only the rows in sight cost
     /// anything, and scrolling glides instead of jumping by rows.
     /// </summary>
-    sealed class ChampionList : Control
+    sealed class ChampionBrowser : Control
     {
         private const int RowHeight = 36, IconSize = 28, BarWidth = 6;
 
@@ -757,7 +757,7 @@ namespace PoroTool
 
         public event Action<long> Picked;
 
-        public ChampionList()
+        public ChampionBrowser()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
                      ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);

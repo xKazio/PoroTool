@@ -703,26 +703,6 @@ namespace PoroTool
         }
     }
 
-    /// <summary>ToolTip in the app's colours; also shows while another window is active.</summary>
-    sealed class DarkToolTip : ToolTip
-    {
-        public DarkToolTip()
-        {
-            OwnerDraw = true;
-            ShowAlways = true;
-            InitialDelay = 300;
-            ReshowDelay = 60;
-            AutoPopDelay = 12000;
-            Popup += (s, e) => e.ToolTipSize = new Size(PoroTool.Draw.TextWidth(GetToolTip(e.AssociatedControl), Theme.CardFont) + 18, 25);
-            Draw += (s, e) =>
-            {
-                using (var fill = new SolidBrush(Theme.Sidebar)) e.Graphics.FillRectangle(fill, e.Bounds);
-                using (var border = new Pen(Theme.Hairline)) e.Graphics.DrawRectangle(border, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
-                PoroTool.Draw.Text(e.Graphics, e.ToolTipText, Theme.CardFont, Rectangle.Inflate(e.Bounds, -8, 0), Theme.TextPrimary);
-            };
-        }
-    }
-
     enum IconShape { Free, Round, Rounded }
 
     /// <summary>Icon sizes and row heights of a drawn rune page.</summary>

@@ -356,6 +356,33 @@ namespace PoroTool
         }
     }
 
+    /// <summary>ToolTip in the app's colours (the system one is white); long text wraps.</summary>
+    sealed class DarkToolTip : ToolTip
+    {
+        private const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
+        private const int MaxTextWidth = 380;
+
+        public DarkToolTip()
+        {
+            OwnerDraw = true;
+            ShowAlways = true;      // also while the League client is the active window
+            InitialDelay = 350;
+            ReshowDelay = 80;
+            AutoPopDelay = 20000;
+            Popup += (s, e) =>
+            {
+                var size = TextRenderer.MeasureText(GetToolTip(e.AssociatedControl), Theme.StatusFont, new Size(MaxTextWidth, int.MaxValue), Flags);
+                e.ToolTipSize = new Size(size.Width + 16, size.Height + 12);
+            };
+            Draw += (s, e) =>
+            {
+                using (var fill = new SolidBrush(Theme.Sidebar)) e.Graphics.FillRectangle(fill, e.Bounds);
+                using (var pen = new Pen(Theme.Hairline)) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
+                TextRenderer.DrawText(e.Graphics, e.ToolTipText, Theme.StatusFont, Rectangle.Inflate(e.Bounds, -8, -6), Theme.TextPrimary, Flags);
+            };
+        }
+    }
+
     /// <summary>
     /// The horizontal tab bar. When the tabs don't fit, arrows appear at the
     /// ends and the strip glides to bring more in; the wheel scrolls it too,

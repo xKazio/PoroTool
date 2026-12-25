@@ -158,6 +158,18 @@ namespace PoroTool
             combo.DrawMode = DrawMode.OwnerDrawFixed;
             combo.DrawItem += DrawComboBoxItem;
             DarkScrollBars(combo, "DarkMode_CFD");
+            // The open list is a window of its own, with its own scroll bar.
+            void DarkList()
+            {
+                try
+                {
+                    var info = new NativeMethods.ComboBoxInfo { Size = Marshal.SizeOf(typeof(NativeMethods.ComboBoxInfo)) };
+                    if (NativeMethods.GetComboBoxInfo(combo.Handle, ref info)) NativeMethods.SetWindowTheme(info.List, "DarkMode_Explorer", null);
+                }
+                catch { }
+            }
+            if (combo.IsHandleCreated) DarkList();
+            combo.HandleCreated += (s, e) => DarkList();
         }
 
         private static void DrawComboBoxItem(object sender, DrawItemEventArgs e)
@@ -182,7 +194,46 @@ namespace PoroTool
             numeric.BackColor = Surface;
             numeric.ForeColor = TextPrimary;
             numeric.BorderStyle = BorderStyle.FixedSingle;
-            foreach (Control part in numeric.Controls) DarkScrollBars(part, "DarkMode_Explorer");
+            // The arrows and the frame are drawn by Windows in light colours; paint over both.
+            var buttons = numeric.Controls[0];
+            buttons.Paint += (s, e) => PaintSpinButtons(e.Graphics, buttons.ClientRectangle);
+            new NumericFrame(numeric);
+        }
+
+        private static void PaintSpinButtons(Graphics g, Rectangle bounds)
+        {
+            using (var fill = new SolidBrush(SurfaceHover)) g.FillRectangle(fill, bounds);
+            using (var line = new Pen(Hairline)) g.DrawLine(line, bounds.X, bounds.Height / 2, bounds.Right, bounds.Height / 2);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float x = bounds.Width / 2f, up = bounds.Height * 0.27f, down = bounds.Height * 0.77f;
+            using (var pen = new Pen(TextPrimary, 1.4f))
+            {
+                g.DrawLines(pen, new[] { new PointF(x - 3, up + 1.5f), new PointF(x, up - 1.5f), new PointF(x + 3, up + 1.5f) });
+                g.DrawLines(pen, new[] { new PointF(x - 3, down - 1.5f), new PointF(x, down + 1.5f), new PointF(x + 3, down - 1.5f) });
+            }
+        }
+
+        /// <summary>Redraws a number box's frame in the app's colour after Windows painted it.</summary>
+        private sealed class NumericFrame : NativeWindow
+        {
+            private readonly NumericUpDown numeric;
+
+            public NumericFrame(NumericUpDown numeric)
+            {
+                this.numeric = numeric;
+                if (numeric.IsHandleCreated) AssignHandle(numeric.Handle);
+                numeric.HandleCreated += (s, e) => AssignHandle(numeric.Handle);
+                numeric.HandleDestroyed += (s, e) => ReleaseHandle();
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                base.WndProc(ref m);
+                if (m.Msg != 0x000F && m.Msg != 0x0318) return;   // WM_PAINT, WM_PRINTCLIENT
+                using (var g = m.Msg == 0x0318 ? Graphics.FromHdc(m.WParam) : Graphics.FromHwnd(m.HWnd))
+                using (var pen = new Pen(numeric.ContainsFocus ? Pink : Hairline))
+                    g.DrawRectangle(pen, 0, 0, numeric.Width - 1, numeric.Height - 1);
+            }
         }
 
         public static void StyleSocialButton(Button button, Color brand, Color brandHover, Image icon)
@@ -324,6 +375,20 @@ namespace PoroTool
 
         private static class NativeMethods
         {
+            [StructLayout(LayoutKind.Sequential)]
+            public struct ComboBoxInfo
+            {
+                public int Size;
+                public int ItemLeft, ItemTop, ItemRight, ItemBottom;
+                public int ButtonLeft, ButtonTop, ButtonRight, ButtonBottom;
+                public int ButtonState;
+                public IntPtr Combo, Item, List;
+            }
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            public static extern bool GetComboBoxInfo(IntPtr combo, ref ComboBoxInfo info);
+
             [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
             public static extern int SetWindowTheme(IntPtr hWnd, string subAppName, string subIdList);
 

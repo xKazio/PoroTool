@@ -62,7 +62,7 @@ namespace PoroTool
         private readonly List<CardView> cards = new List<CardView>();
         private readonly LazyImages images;
         private readonly AnimatedValue scroll, leftArrow, rightArrow;
-        private readonly LiveToolTip toolTip = new LiveToolTip();
+        private readonly DarkToolTip toolTip = new DarkToolTip();
         private readonly Timer ageTimer = new Timer { Interval = 60000 };
         private static readonly Stopwatch clock = Stopwatch.StartNew();
 
@@ -1374,34 +1374,6 @@ namespace PoroTool
             [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr target, int x, int y, int width, int height, IntPtr source, int sourceX, int sourceY, int operation);
             [DllImport("msimg32.dll")] public static extern bool AlphaBlend(IntPtr target, int x, int y, int width, int height,
                 IntPtr source, int sourceX, int sourceY, int sourceWidth, int sourceHeight, BlendFunction blend);
-        }
-    }
-
-    /// <summary>Tooltip in the app's colours; the system one is white.</summary>
-    sealed class LiveToolTip : ToolTip
-    {
-        private const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
-        private const int MaxTextWidth = 380;
-
-        public LiveToolTip()
-        {
-            OwnerDraw = true;
-            BackColor = Theme.SurfaceAlt;
-            ForeColor = Theme.TextPrimary;
-            InitialDelay = 500;
-            ReshowDelay = 250;
-            AutoPopDelay = 20000;
-            Popup += (s, e) =>
-            {
-                var size = TextRenderer.MeasureText(GetToolTip(e.AssociatedControl), Theme.StatusFont, new Size(MaxTextWidth, int.MaxValue), Flags);
-                e.ToolTipSize = new Size(size.Width + 16, size.Height + 12);
-            };
-            Draw += (s, e) =>
-            {
-                using (var fill = new SolidBrush(BackColor)) e.Graphics.FillRectangle(fill, e.Bounds);
-                using (var pen = new Pen(Theme.Hairline)) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
-                TextRenderer.DrawText(e.Graphics, e.ToolTipText, Theme.StatusFont, Rectangle.Inflate(e.Bounds, -8, -6), ForeColor, Flags);
-            };
         }
     }
 }
