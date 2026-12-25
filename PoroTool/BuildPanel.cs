@@ -403,7 +403,6 @@ namespace PoroTool
             string name = GameAssets.ChampionName(next.ChampionId);
             switch (next.Phase)
             {
-                case BuildPhase.Empty: return "Your build shows up here once you lock in.";
                 case BuildPhase.NoData: return "u.gg has no build for " + (name.Length > 0 ? name : "this champion") + " yet.";
                 case BuildPhase.Offline: return "Couldn't reach u.gg.\nCheck your internet connection.";
                 default: return "";
