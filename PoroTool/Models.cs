@@ -29,6 +29,8 @@ namespace PoroTool
 
         /// <summary>Everything that is going to arrive has arrived (or failed).</summary>
         public bool Complete;
+        /// <summary>No games because nobody could be asked for them, not because there are none.</summary>
+        public bool GamesFailed;
 
         public string RiotId => TagLine.Length > 0 ? GameName + "#" + TagLine : GameName;
         public int Games => Wins >= 0 && Losses >= 0 ? Wins + Losses : 0;

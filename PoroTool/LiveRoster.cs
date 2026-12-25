@@ -46,6 +46,8 @@ namespace PoroTool
         public List<LiveCard> Enemies = new List<LiveCard>();
         /// <summary>Picks of teammates the client hides, so it can't be said whose they are.</summary>
         public List<PlayerSlot> HiddenPicks = new List<PlayerSlot>();
+        /// <summary>Arena only, null elsewhere: those who play with you for sure. The client's two lists aren't teams there.</summary>
+        public List<LiveCard> Mates;
     }
 
     /// <summary>
@@ -117,8 +119,11 @@ namespace PoroTool
         private List<Person> chat;
         private readonly List<long> columns = new List<long>();                                     // ally cells, left to right
         private readonly Dictionary<long, string> seats = new Dictionary<long, string>();           // hidden cell -> who is shown there
+        private bool namesSettled;                                                                  // no more names are expected
         private List<PlayerSlot> lobby;
-        private List<PlayerSlot> gameAllies, gameEnemies;
+        private HashSet<string> lobbyIds = new HashSet<string>();                                   // puuids, also after the lobby is over
+        private List<PlayerSlot> teamOne, teamTwo;
+        private bool arena;
 
         private bool watched;
         private TaskCompletionSource<bool> watchChanged = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -141,8 +146,23 @@ namespace PoroTool
 
         public LiveSnapshot Current { get { lock (sync) return current; } }
 
-        /// <summary>The client's web region ("EUW"), "" while unknown.</summary>
-        public string Region { get { lock (sync) return region; } }
+        /// <summary>The client's web region ("EUW"), "" when the client doesn't tell. Asks again if it didn't before.</summary>
+        public Task<string> GetRegionAsync()
+        {
+            lock (sync)
+            {
+                RetryRegion();
+                return regionTask;
+            }
+        }
+
+        // Call under the lock.
+        private void RetryRegion()
+        {
+            if (region.Length > 0 || !regionTask.IsCompleted || !league.IsConnected) return;
+            var token = connectionCts.Token;
+            regionTask = Task.Run(() => LoadRegionAsync(token));
+        }
 
         /// <summary>The cards are on screen: only then the lobby is re-read now and then (the client sends no event for it here).</summary>
         public bool Watched
@@ -185,6 +205,7 @@ namespace PoroTool
                 self = default;
                 riotIds.Clear();
                 players.Clear();
+                lobbyIds.Clear();
                 regionTask = Task.Run(() => LoadRegionAsync(token));
             }
             Task.Run(() => LoadSelfAsync(token));
@@ -218,7 +239,10 @@ namespace PoroTool
                 foreach (var player in players.Values) player.Stale = true;
 
                 lobby = null;
-                gameAllies = gameEnemies = null;
+                teamOne = teamTwo = null;
+                if (next != LiveStage.Offline && next != LiveStage.Idle) RetryRegion();
+                // The app can run for days: a new patch brings new numbers. (UggBuilds keeps them for a few hours.)
+                if (next == LiveStage.ChampSelect) metas.Clear();
                 // The champ select stays up until the game's teams are known; one
                 // that was reported just before its phase is the new one.
                 bool keepSession = next == LiveStage.Game && before == LiveStage.ChampSelect ||
@@ -250,6 +274,7 @@ namespace PoroTool
         {
             session = null;
             chat = null;
+            namesSettled = false;
             columns.Clear();
             seats.Clear();
         }
@@ -273,6 +298,17 @@ namespace PoroTool
         public void SetChampSelectPlayers(List<Person> people)
         {
             lock (sync) chat = people;
+            Publish();
+        }
+
+        /// <summary>The chat room had enough time: whoever isn't in it stays a hidden player (a bot, for one).</summary>
+        public void SettleNames()
+        {
+            lock (sync)
+            {
+                if (namesSettled) return;
+                namesSettled = true;
+            }
             Publish();
         }
 
@@ -331,17 +367,17 @@ namespace PoroTool
         private async Task<string> LoadRegionAsync(CancellationToken token)
         {
             string found = "";
+            // The League client answers the same question when the Riot Client can't be asked.
+            async Task Ask(Func<string, Task<dynamic>> get)
+            {
+                if (found.Length > 0) return;
+                try { found = (await get("/riotclient/region-locale").ConfigureAwait(false) as JsonObject).Text("webRegion"); }
+                catch { }
+            }
             for (int attempt = 0; attempt < 3 && found.Length == 0 && !token.IsCancellationRequested; attempt++)
             {
-                try
-                {
-                    var answer = await league.GetRiotClient("/riotclient/region-locale").ConfigureAwait(false) as JsonObject;
-                    // The League client answers the same question when the Riot Client can't be asked.
-                    if (answer.Text("webRegion").Length == 0)
-                        answer = await league.Get("/riotclient/region-locale").ConfigureAwait(false) as JsonObject;
-                    found = answer.Text("webRegion");
-                }
-                catch { }
+                await Ask(league.GetRiotClient).ConfigureAwait(false);
+                await Ask(league.Get).ConfigureAwait(false);
                 if (found.Length == 0) await Task.Delay(1000).ConfigureAwait(false);
             }
             if (found == "SG2") found = "SG";   // op.gg/etc. use SG
@@ -415,6 +451,7 @@ namespace PoroTool
                                 if (number != stageNumber) return;
                                 // You first: the card doesn't move when friends join.
                                 lobby = slots.OrderBy(s => s.Puuid == self.Puuid ? 0 : 1).ToList();
+                                lobbyIds = new HashSet<string>(slots.Select(s => s.Puuid).Where(p => p.Length > 0));
                                 shown = now;
                             }
                             Publish();
@@ -448,7 +485,8 @@ namespace PoroTool
                 {
                     try
                     {
-                        var data = (await league.Get("/lol-gameflow/v1/session").ConfigureAwait(false) as JsonObject).Object("gameData");
+                        var game = await league.Get("/lol-gameflow/v1/session").ConfigureAwait(false) as JsonObject;
+                        var data = game.Object("gameData");
                         var one = ReadTeam(data.Array("teamOne"));
                         var two = ReadTeam(data.Array("teamTwo"));
                         if (one.Count + two.Count > 0)
@@ -457,11 +495,11 @@ namespace PoroTool
                             lock (sync)
                             {
                                 if (number != stageNumber) return;
-                                bool second = self.Puuid?.Length > 0 && two.Any(s => s.Puuid == self.Puuid);
-                                gameAllies = second ? two : one;
-                                gameEnemies = second ? one : two;
-                                foreach (var slot in gameEnemies) slot.Enemy = true;
+                                teamOne = one;
+                                teamTwo = two;
+                                arena = (data.Object("queue").Text("gameMode") + game.Object("map").Text("gameMode")).Contains("CHERRY");
                             }
+                            if (arena) LogArena(data, one.Count, two.Count);
                             Publish();
                             return;
                         }
@@ -471,6 +509,14 @@ namespace PoroTool
                 }
             }
             catch (OperationCanceledException) { }
+        }
+
+        /// <summary>How the client describes an Arena game isn't known yet; the names of the fields would tell.</summary>
+        private static void LogArena(JsonObject data, int one, int two)
+        {
+            var player = data.Array("teamOne")?.OfType<JsonObject>().FirstOrDefault();
+            Log.Write("live: Arena teams of " + one + " and " + two + ", game: " + string.Join(" ", data.Keys) +
+                      ", player: " + (player == null ? "" : string.Join(" ", player.Keys)));
         }
 
         private static List<PlayerSlot> ReadTeam(JsonArray team)
@@ -558,11 +604,14 @@ namespace PoroTool
             var next = new LiveSnapshot { Stage = stage, Id = stage + ":" + stageNumber };
             if (stage == LiveStage.Offline) return next;
 
-            if (stage == LiveStage.Game && gameAllies != null)
+            if (stage == LiveStage.Game && teamOne != null)
             {
                 next.Id += ":teams";
-                AddGameTeam(next.Allies, gameAllies, "ally:");
-                AddGameTeam(next.Enemies, gameEnemies, "enemy:");
+                // Decided each time: who you are can become known after the teams.
+                bool second = self.Puuid?.Length > 0 && teamTwo.Any(s => s.Puuid == self.Puuid);
+                AddGameTeam(next.Allies, second ? teamTwo : teamOne, false);
+                AddGameTeam(next.Enemies, second ? teamOne : teamTwo, true);
+                if (arena) next.Mates = next.Allies.Concat(next.Enemies).Where(c => c.Slot.IsLocalPlayer || lobbyIds.Contains(c.Slot.Puuid)).ToList();
             }
             else if (session != null && (stage == LiveStage.ChampSelect || stage == LiveStage.Game))
             {
@@ -580,10 +629,14 @@ namespace PoroTool
             return next;
         }
 
-        private void AddGameTeam(List<LiveCard> cards, List<PlayerSlot> team, string key)
+        private void AddGameTeam(List<LiveCard> cards, List<PlayerSlot> team, bool enemy)
         {
             for (int i = 0; i < team.Count; i++)
-                cards.Add(new LiveCard { Slot = CopyOf(team[i], key + i), HasPick = true, Anonymous = team[i].Puuid.Length == 0 });
+            {
+                var slot = CopyOf(team[i], (enemy ? "enemy:" : "ally:") + i);
+                slot.Enemy = enemy;
+                cards.Add(new LiveCard { Slot = slot, HasPick = true, Anonymous = slot.Puuid.Length == 0 });
+            }
         }
 
         private void AddChampSelect(LiveSnapshot next)
@@ -628,7 +681,7 @@ namespace PoroTool
             }
 
             // Without the chat no names will come, so the picks can stay where they are.
-            bool namesComing = seated.Count > 0 || league.HasRiotClient && chat?.Count != 0;
+            bool namesComing = seated.Count > 0 || league.HasRiotClient && chat?.Count != 0 && !namesSettled;
             foreach (long column in columns)
             {
                 var cell = session.Allies.Find(c => c.Id == column);
@@ -649,7 +702,8 @@ namespace PoroTool
                 {
                     next.HiddenPicks.Add(new PlayerSlot { ChampionId = cell.ChampionId, ChampionLocked = cell.Locked, Position = cell.Position });
                 }
-                next.Allies.Add(new LiveCard { Slot = slot, HasPick = hasPick, Anonymous = !attributed && !namesComing });
+                bool nameless = !attributed && !seated.ContainsKey(column) && (namesSettled || !namesComing);
+                next.Allies.Add(new LiveCard { Slot = slot, HasPick = hasPick, Anonymous = nameless });
             }
 
             foreach (var cell in session.Enemies.OrderBy(c => c.Id))
@@ -671,7 +725,7 @@ namespace PoroTool
 
         private PlayerSlot CopyOf(PlayerSlot slot, string key) => new PlayerSlot
         {
-            GameName = slot.GameName, TagLine = slot.TagLine, Puuid = slot.Puuid, Key = key, Position = slot.Position, Enemy = slot.Enemy,
+            GameName = slot.GameName, TagLine = slot.TagLine, Puuid = slot.Puuid, Key = key, Position = slot.Position,
             ChampionId = slot.ChampionId, ChampionLocked = slot.ChampionLocked,
             IsLocalPlayer = slot.Puuid.Length > 0 && slot.Puuid == self.Puuid
         };
@@ -686,24 +740,17 @@ namespace PoroTool
             try
             {
                 string where = await regionKnown.ConfigureAwait(false);
-                for (int attempt = 0; attempt < 3; attempt++)
+                await lookup.LoadAsync(slot, where, settings.UggPlayerStats, profile =>
                 {
-                    bool rankKnown = false;
-                    await lookup.LoadAsync(slot, where, settings.UggPlayerStats, profile =>
+                    lock (sync)
                     {
-                        rankKnown = profile.Tier.Length > 0;
-                        lock (sync)
-                        {
-                            if (token.IsCancellationRequested || !players.TryGetValue(id, out var player)) return;
-                            // A refresh replaces the old result only when it is whole: no card goes back to "loading".
-                            if (player.Profile != null && player.Profile.Complete && (!profile.Complete || !rankKnown && player.Profile.Tier.Length > 0)) return;
-                            player.Profile = profile;
-                        }
-                        Publish();
-                    }, token).ConfigureAwait(false);
-                    if (rankKnown) return;
-                    await Task.Delay(25000, token).ConfigureAwait(false);   // the client was busy or something failed: again later
-                }
+                        if (token.IsCancellationRequested || !players.TryGetValue(id, out var player)) return;
+                        // A refresh replaces the old result only when it is whole: no card goes back to "loading".
+                        if (player.Profile != null && player.Profile.Complete && (!profile.Complete || profile.Tier.Length == 0 && player.Profile.Tier.Length > 0)) return;
+                        player.Profile = profile;
+                    }
+                    Publish();
+                }, token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { Log.Write("live: player lookup failed: " + ex.GetType().Name); }

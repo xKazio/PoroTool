@@ -164,6 +164,11 @@ namespace PoroTool
             if (sameFrame) Invalidate(new Rectangle(0, 0, Width, HeaderHeight));   // the hidden picks
             else { Arrange(slide: true); Invalidate(); }
             RenderSoon();
+
+            // What arrives while the mouse rests on a card belongs in its tooltip, too.
+            // Only a different text: setting it anew would hide an open one.
+            string tip = hoverCard == null ? null : Describe(hoverCard);
+            if (tip != null && tip != toolTip.GetToolTip(this)) toolTip.SetToolTip(this, tip);
         }
 
         /// <summary>Champion names have become available (or changed).</summary>
@@ -682,19 +687,16 @@ namespace PoroTool
             {
                 string percent = Percent(record.WinRate), games = "(" + record.Games + ")", kda = Kda(record.Kills, record.Deaths, record.Assists) + " KDA";
                 int percentWidth = Draw.TextWidth(percent, Theme.CardStrongFont) + 1, gamesWidth = Draw.TextWidth(games, Theme.CardFont) + 1;
+                int left = room - percentWidth - 4, kdaWidth = record.Kills + record.Deaths + record.Assists > 0 ? Draw.TextWidth(kda, Theme.CardFont) : 0;
                 Say(g, percent, Theme.CardStrongFont, x, y + 19, percentWidth, 17, WinRateColor(record.WinRate));
-                Say(g, games, Theme.CardFont, x + percentWidth, y + 19, gamesWidth, 17, Theme.TextMuted);
-                if (record.Kills + record.Deaths + record.Assists > 0)
-                {
-                    // Beside the name, else beside the win rate, else just the number.
-                    int left = percentWidth + gamesWidth + 4, kdaWidth = Draw.TextWidth(kda, Theme.CardFont);
-                    if (slot.ChampionLocked && room - used - 3 >= kdaWidth) Say(g, kda, Theme.CardFont, x + used + 3, y + 2, room - used - 3, 17, Theme.TextMuted, right: true);
-                    else if (room - left >= kdaWidth) Say(g, kda, Theme.CardFont, x + left, y + 19, room - left, 17, Theme.TextMuted, right: true);
-                    else if (room - left >= 20) Say(g, Kda(record.Kills, record.Deaths, record.Assists), Theme.CardFont, x + left, y + 19, room - left, 17, Theme.TextMuted, right: true);
-                }
+                // One line for all of it. When it gets narrow the number of games goes first, then the KDA.
+                // The measured widths have some air at both ends; 10 of it may overlap.
+                if (kdaWidth > left) kdaWidth = 0;
+                if (gamesWidth + kdaWidth <= left + 10) Say(g, games, Theme.CardFont, x + percentWidth, y + 19, gamesWidth, 17, Theme.TextMuted);
+                if (kdaWidth > 0) Say(g, kda, Theme.CardFont, x + room - kdaWidth - 1, y + 19, kdaWidth + 1, 17, Theme.TextMuted, right: true);
             }
             else if (loading) Skeleton(g, x, y + 23, room * 2 / 3, 10);
-            else if (!card.Data.Anonymous) Say(g, LiveTags.RankedGames(profile) > 0 ? "No ranked games" : "No record", Theme.CardFont, x, y + 19, room, 17, Theme.TextMuted);
+            else if (!card.Data.Anonymous) Say(g, LiveTags.CoversSeason(profile) ? "No ranked games" : LiveTags.GamesMissing(profile) ? "No data" : "No record", Theme.CardFont, x, y + 19, room, 17, Theme.TextMuted);
         }
 
         private void RenderMostPlayed(Graphics g, CardView card, int y, int width, bool loading)
@@ -705,7 +707,7 @@ namespace PoroTool
             if (champions == null || champions.Count == 0)
             {
                 if (loading) for (int i = 0; i < 3; i++) Skeleton(g, Pad + i * Math.Min(width / 3, 70), y + 19, icon, icon);
-                else Say(g, "No ranked games", Theme.CardFont, Pad, y + 18, width, 18, Theme.TextMuted);
+                else Say(g, NoChampions(card), Theme.CardFont, Pad, y + 18, width, 18, Theme.TextMuted);
                 return;
             }
 
@@ -729,7 +731,7 @@ namespace PoroTool
             var champions = card.Data.Profile?.Champions;
             if ((champions == null || champions.Count == 0) && !loading)
             {
-                Say(g, "No ranked games", Theme.CardFont, Pad, y, width, 18, Theme.TextMuted);
+                Say(g, NoChampions(card), Theme.CardFont, Pad, y, width, 18, Theme.TextMuted);
                 return;
             }
             for (int i = 0; i < plan.ChampionLines; i++, y += plan.LineHeight)
@@ -776,9 +778,10 @@ namespace PoroTool
             }
         }
 
-        /// <summary>Without a rank either the player couldn't be looked up at all.</summary>
+        private static string NoChampions(CardView card) => LiveTags.GamesMissing(card.Data.Profile) ? "No data" : "No ranked games";
+
         private static string NoGames(CardView card) =>
-            card.Data.Profile != null && card.Data.Profile.Tier.Length > 0 ? "No recent games" : "Couldn't load the games";
+            card.Data.Profile == null || card.Data.Profile.GamesFailed ? "Couldn't load the games" : "No recent games";
 
         private void RenderGames(Graphics g, CardView card, int y, int width, Plan plan, bool loading)
         {
@@ -879,7 +882,7 @@ namespace PoroTool
             // Champions sit much closer to 50% than players do.
             var color = meta.WinRate >= 51 ? Theme.Success : meta.WinRate < 49 ? Theme.Error : Theme.TextPrimary;
             Say(g, percent, Theme.CardStrongFont, x, y + 14, used, 16, color);
-            Say(g, "win rate", Theme.CardFont, x + used, y + 14, room - used, 16, Theme.TextMuted);
+            Say(g, Draw.TextWidth("win rate", Theme.CardFont) > room - used ? "WR" : "win rate", Theme.CardFont, x + used, y + 14, room - used, 16, Theme.TextMuted);
             Say(g, OneDecimal(meta.PickRate) + " picked", Theme.CardFont, x, y + 29, room, 16, Theme.TextMuted);
             if (meta.WorstAgainst.Count == 0) return;
 
@@ -981,14 +984,15 @@ namespace PoroTool
         {
             if (shown.Allies.Count > 0 && clip.Y < HeaderHeight)
             {
-                string title = shown.Stage == LiveStage.Idle ? "You" : shown.Stage == LiveStage.Lobby ? "Your lobby" : "Your team";
+                string title = shown.Mates != null ? "Players" : shown.Stage == LiveStage.Idle ? "You" : shown.Stage == LiveStage.Lobby ? "Your lobby" : "Your team";
                 Say(g, title, Theme.CardStrongFont, 1, 0, Width / 2, HeaderHeight - 4, Theme.Info);
                 PaintHiddenPicks(g);
                 if (shown.Stage == LiveStage.Lobby && EmptyColumns.Width < 240)
                     Say(g, Hint, Theme.CardFont, Width / 2, 0, Width / 2 - 2, HeaderHeight - 4, Theme.TextMuted, right: true);
             }
             if (shown.Enemies.Count > 0)
-                Say(g, "Enemy team", Theme.CardStrongFont, 1, enemyTop - HeaderHeight, Width / 2, HeaderHeight - 4, Theme.Error);
+                Say(g, shown.Mates != null ? "More players" : "Enemy team", Theme.CardStrongFont, 1, enemyTop - HeaderHeight, Width / 2, HeaderHeight - 4,
+                    shown.Mates != null ? Theme.Info : Theme.Error);
         }
 
         private Rectangle HiddenPicksBounds
@@ -1236,6 +1240,16 @@ namespace PoroTool
 
         public static int RankedGames(PlayerProfile profile) => profile?.Champions.Sum(c => c.Games) ?? 0;
 
+        /// <summary>The record per champion is (nearly) the whole season, not just the last few games.</summary>
+        public static bool CoversSeason(PlayerProfile profile)
+        {
+            int total = RankedGames(profile);
+            return total > 0 && total >= Math.Max(profile.Games, profile.Wins) * 0.8;
+        }
+
+        /// <summary>There are ranked games, or may be, that nobody told us about.</summary>
+        public static bool GamesMissing(PlayerProfile profile) => profile == null || profile.GamesFailed || profile.Wins > 0 || profile.Losses > 0;
+
         public static List<Tag> For(LiveCard card)
         {
             var tags = new List<Tag>();
@@ -1252,10 +1266,9 @@ namespace PoroTool
             if (pickName.Length > 0)
             {
                 var record = profile.Champions.Find(c => c.ChampionId == pick);
-                // Only when the record covers (nearly) the whole season, not just the last few games.
-                bool wholeSeason = total >= 20 && profile.Games > 0 && total >= profile.Games * 0.8;
+                bool wholeSeason = total >= 20 && profile.Games > 0 && CoversSeason(profile);
                 if (record == null && wholeSeason && !profile.Recent.Any(g => g.ChampionId == pick))
-                    Add(-1, "First time", "no ranked game with " + pickName + " this season");
+                    Add(0, "New this season", "no ranked game with " + pickName + " this season");
                 else if (record != null && record.Games >= 10 && record.WinRate >= 60)
                     Add(1, "Good on " + pickName, "won " + record.Wins + " of " + record.Games + " ranked games");
                 else if (record != null && record.Games >= 10 && record.WinRate <= 40)

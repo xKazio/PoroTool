@@ -25,6 +25,8 @@ namespace PoroTool
             public string Tier = "", Division = "";
             public int LeaguePoints;
             public int Wins = -1, Losses = -1;
+            /// <summary>The rank and the record are last season's: this one has none yet.</summary>
+            public bool FromPreviousSeason;
             /// <summary>Null when that part of the answer was missing.</summary>
             public List<GameSummary> Games;
             public List<ChampionRecord> Champions;
@@ -51,6 +53,9 @@ games:fetchPlayerMatchSummaries(championId:[],page:1,queueType:[],duoRiotUserNam
         private static readonly HttpClient http = CreateClient();
         private static readonly SemaphoreSlim gate = new SemaphoreSlim(MaxAtOnce);
         private static long pausedUntilTicks;   // UTC
+
+        /// <summary>How long u.gg wants to be left alone; zero or less when it can be asked.</summary>
+        public static TimeSpan PauseLeft => TimeSpan.FromTicks(Interlocked.Read(ref pausedUntilTicks) - DateTime.UtcNow.Ticks);
 
         private static HttpClient CreateClient()
         {
@@ -91,7 +96,7 @@ games:fetchPlayerMatchSummaries(championId:[],page:1,queueType:[],duoRiotUserNam
             string json;
             try
             {
-                if (DateTime.UtcNow.Ticks < Interlocked.Read(ref pausedUntilTicks)) throw new HttpRequestException("u.gg asked for a break.");
+                if (PauseLeft > TimeSpan.Zero) throw new HttpRequestException("u.gg asked for a break.");
 
                 using (var timeout = new CancellationTokenSource(Timeout))
                 using (var request = new HttpRequestMessage(HttpMethod.Post, ApiUrl) { Content = new StringContent(body, Encoding.UTF8, "application/json") })
@@ -157,6 +162,7 @@ games:fetchPlayerMatchSummaries(championId:[],page:1,queueType:[],duoRiotUserNam
             {
                 score = SoloScore(previous);
                 if (score != null && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - score.Number("lastUpdatedAt") > 45 * 24 * 3600) score = null;
+                result.FromPreviousSeason = score != null;
             }
             if (score == null)
             {

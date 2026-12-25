@@ -164,7 +164,9 @@ namespace PoroTool
         {
             try
             {
-                for (int round = 1; !token.IsCancellationRequested; round++)
+                int quiet = 0;              // rounds without a new name
+                bool openNow = false;
+                while (!token.IsCancellationRequested)
                 {
                     List<LiveRoster.Person> people = null;
                     try
@@ -175,12 +177,11 @@ namespace PoroTool
                     }
                     catch { }   // busy for a moment: ask again
 
-                    // Stop showing "loading" when the chat doesn't answer.
-                    if (people == null && round == 4) roster.SetChampSelectPlayers(new List<LiveRoster.Person>());
+                    int known;
+                    bool changed = false;
                     if (people != null)
                     {
                         var names = people.ConvertAll(p => p.TagLine.Length == 0 ? p.GameName : p.GameName + "#" + p.TagLine);
-                        bool changed;
                         lock (revealLock)
                         {
                             token.ThrowIfCancellationRequested();
@@ -189,15 +190,28 @@ namespace PoroTool
                         }
 
                         if (changed || names.Count == 0) roster.SetChampSelectPlayers(people);
-                        if (changed && !multiOpened && names.Count > 0 && liveSettings.AutoOpen)
+                    }
+                    lock (revealLock)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        known = revealedPlayers.Count;
+                    }
+
+                    // The chat room fills one by one: a partial team gets one more round.
+                    if (!multiOpened && known > 0 && liveSettings.AutoOpen)
+                    {
+                        if (known >= 5 || openNow)
                         {
                             multiOpened = true;
                             OpenMulti();
                         }
-
-                        if (names.Count >= 5) break;
+                        openNow = true;
                     }
+                    if (known >= 5) break;
 
+                    // Stop showing "loading" when the chat doesn't answer or someone never comes.
+                    quiet = changed ? 0 : quiet + 1;
+                    if (quiet >= 4) roster.SettleNames();
                     await Task.Delay(2000, token);
                 }
             }
@@ -239,7 +253,10 @@ namespace PoroTool
             lock (revealLock) names = new List<string>(revealedPlayers);
             // Outside champ select: your lobby or your team in the game.
             if (names.Count == 0)
-                names = roster.Current.Allies.Where(c => c.Slot.TagLine.Length > 0).Select(c => c.Slot.GameName + "#" + c.Slot.TagLine).ToList();
+            {
+                var now = roster.Current;
+                names = (now.Mates ?? now.Allies).Where(c => c.Slot.TagLine.Length > 0).Select(c => c.Slot.GameName + "#" + c.Slot.TagLine).ToList();
+            }
 
             if (names.Count == 0)
             {
@@ -247,14 +264,20 @@ namespace PoroTool
                 return;
             }
 
-            OpenLookup(names, "Opened multi-search for " + names.Count + (names.Count == 1 ? " player." : " players."));
+            _ = OpenLookupAsync(names, "Opened multi-search for " + names.Count + (names.Count == 1 ? " player." : " players."));
         }
 
-        private void OpenLookup(List<string> names, string done)
+        private async Task OpenLookupAsync(List<string> names, string done)
         {
-            string region = roster.Region.Length == 0 ? "na" : roster.Region;
             try
             {
+                string region = await roster.GetRegionAsync();
+                if (region.Length == 0)
+                {
+                    // Any guess would open strangers of the same names.
+                    SetStatusSafe("League didn't say which server you play on, so the lookup page can't be opened. Try again in a moment.", StatusKind.Error);
+                    return;
+                }
                 if (!DevMode.Active) Process.Start(MultiSearch.Build(liveSettings.Provider, region, names));
                 SetStatusSafe(done, StatusKind.Success);
             }
@@ -298,6 +321,8 @@ namespace PoroTool
             public readonly List<Control> AtStart = new List<Control>(), AtEnd = new List<Control>();
             /// <summary>Goes first when there is no room.</summary>
             public Control Optional;
+            /// <summary>Its text changes; with room for the longest one the rest stays in place.</summary>
+            public int OptionalWidth;
             /// <summary>Then this one takes its short text.</summary>
             public Control Shortened;
             public string LongText, ShortText;
@@ -308,7 +333,7 @@ namespace PoroTool
                 Theme.SetDoubleBuffered(this);
             }
 
-            private static int WidthOf(Control control) => control is CheckBox || control is Label ? control.PreferredSize.Width : control.Width;
+            private int WidthOf(Control control) => control == Optional ? Math.Max(OptionalWidth, control.PreferredSize.Width) : control is CheckBox || control is Label ? control.PreferredSize.Width : control.Width;
 
             protected override void OnLayout(LayoutEventArgs e)
             {
@@ -360,8 +385,15 @@ namespace PoroTool
             revealPhaseLabel = new Label
             {
                 AutoSize = true, UseMnemonic = false, Font = Theme.RowHeaderFont, ForeColor = Theme.TextPrimary, Margin = Padding.Empty,
-                Text = PhaseText
+                Text = "Not connected"
             };
+            int widestPhase = revealPhaseLabel.PreferredSize.Width;
+            foreach (string phase in new[] { "ChampSelect", "ReadyCheck", "Matchmaking", "Lobby", "InProgress", "EndOfGame", "None" })
+            {
+                revealPhaseLabel.Text = FriendlyPhase(phase);
+                widestPhase = Math.Max(widestPhase, revealPhaseLabel.PreferredSize.Width);
+            }
+            revealPhaseLabel.Text = PhaseText;
 
             var autoAccept = new ToggleSwitch { Text = "Auto-accept", Checked = liveSettings.AutoAccept };
             Theme.StyleCheckBox(autoAccept);
@@ -406,14 +438,15 @@ namespace PoroTool
                 if (suppressDodgeEvent) return;
                 bool armed = dodgeArmCheckBox.Checked;
                 SetLastSecondDodge(armed);
-                SetStatus(!armed ? "Last-second dodge cancelled."
-                          : currentPhase == "ChampSelect" ? "Armed: Poro Tool will dodge just before the game starts. Untick to cancel."
-                          : "Armed for your next champ select: Poro Tool will dodge just before that game starts. Untick to cancel.",
+                SetStatusSafe(!armed ? "Last-second dodge cancelled."
+                          : currentPhase == "ChampSelect" ? "Armed: Poro Tool will dodge just before the game starts. Turn it off to cancel."
+                          : "Armed for your next champ select: Poro Tool will dodge just before that game starts. Turn it off to cancel.",
                           armed ? StatusKind.Success : StatusKind.Info);
             };
-            tips.SetToolTip(dodgeArmCheckBox, dodgeHelp + "\n\nLast second fires right before the game starts and covers one champ select - untick any time to cancel.");
+            tips.SetToolTip(dodgeArmCheckBox, dodgeHelp + "\n\nLast second fires right before the game starts and covers one champ select - turn it off any time to cancel.");
 
             toolbar.Optional = revealPhaseLabel;
+            toolbar.OptionalWidth = widestPhase;
             toolbar.Shortened = dodgeArmCheckBox;
             toolbar.AtStart.AddRange(new Control[] { revealPhaseLabel, autoAccept, autoOpen, providerBox, openButton });
             toolbar.AtEnd.AddRange(new Control[] { dodgeArmCheckBox, dodgeNowButton });
@@ -424,7 +457,7 @@ namespace PoroTool
                 SiteName = () => MultiSearch.Providers.FirstOrDefault(p => p.Value == liveSettings.Provider).Label ?? "OP.GG"
             };
             liveBoard.PlayerClicked += slot =>
-                OpenLookup(new List<string> { slot.GameName + "#" + slot.TagLine }, "Opened " + slot.GameName + ".");
+                _ = OpenLookupAsync(new List<string> { slot.GameName + "#" + slot.TagLine }, "Opened " + slot.GameName + ".");
             liveBuildPanel = new BuildPanel(ExportBuildAsync);
             shownBuild = default;
 

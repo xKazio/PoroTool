@@ -18,9 +18,10 @@ namespace PoroTool
         private const int SoloQueueId = 420;
 
         private static readonly TimeSpan KeepWhole = TimeSpan.FromMinutes(5);
-        // Something failed: try again soon, but not on every redraw of a lobby.
-        private static readonly TimeSpan KeepPartial = TimeSpan.FromSeconds(20);
         private static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(8);
+        // What the client couldn't answer is asked again after these waits, u.gg only once.
+        private static readonly int[] ClientRetriesMs = { 5000, 20000, 25000 };
+        private const int UggRetryMs = 19000;
 
         // Shared by all instances, so every view profits from what one loaded.
         private static readonly Dictionary<string, Lookup> lookups = new Dictionary<string, Lookup>(StringComparer.Ordinal);
@@ -36,8 +37,10 @@ namespace PoroTool
 
         /// <summary>
         /// Loads a player, calling update with a fresh copy each time more is
-        /// known (on any thread); the last call has Complete set. Never throws
-        /// except for cancellation. Results are cached for a few minutes.
+        /// known (on any thread). Complete is set once every source had its
+        /// turn; what failed is tried again after that, so better copies can
+        /// follow until the task ends. Never throws except for cancellation.
+        /// Results are cached for a few minutes.
         /// region is the client's web region ("EUNE", "euw", ...); allowUgg
         /// false keeps the lookup on this computer.
         /// </summary>
@@ -47,26 +50,36 @@ namespace PoroTool
 
             var lookup = FindOrStart(player, region, allowUgg);
             var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using (token.Register(() => cancelled.TrySetResult(true)))
+            PlayerProfile told = null;
+            try
             {
-                // Each caller follows the shared lookup at its own pace: calls
-                // to update never overlap and never come after a cancellation.
-                while (true)
+                using (token.Register(() => cancelled.TrySetResult(true)))
                 {
-                    var (profile, next) = lookup.Current();
-                    token.ThrowIfCancellationRequested();
-                    if (profile != null)
+                    // Each caller follows the shared lookup at its own pace: calls
+                    // to update never overlap and never come after a cancellation.
+                    while (true)
                     {
-                        // A caller whose window is closing must not break the lookup.
-                        try { update(profile.Copy()); }
-                        catch (Exception ex) { Log.Write("Player lookup: showing the result failed: " + ex.GetType().Name); }
-                        if (profile.Complete) return;
+                        var (profile, next, finished) = lookup.Current();
+                        token.ThrowIfCancellationRequested();
+                        if (profile != told)
+                        {
+                            told = profile;
+                            // A caller whose window is closing must not break the lookup.
+                            try { update(profile.Copy()); }
+                            catch (Exception ex) { Log.Write("Player lookup: showing the result failed: " + ex.GetType().Name); }
+                        }
+                        if (finished) return;
+                        await Task.WhenAny(next, cancelled.Task).ConfigureAwait(false);
                     }
-                    await Task.WhenAny(next, cancelled.Task).ConfigureAwait(false);
                 }
+            }
+            finally
+            {
+                lock (lookups) lookup.Followers--;
             }
         }
 
+        /// <summary>The caller is counted as a follower of the lookup it gets.</summary>
         private Lookup FindOrStart(PlayerSlot player, string region, bool allowUgg)
         {
             string uggRegion = allowUgg ? MultiSearch.UggRegion(region) : null;
@@ -84,9 +97,12 @@ namespace PoroTool
 
                 if ((byPuuid != null && lookups.TryGetValue(byPuuid, out var lookup)) ||
                     (byName != null && lookups.TryGetValue(byName, out lookup)))
+                {
+                    lookup.Followers++;
                     return lookup;
+                }
 
-                lookup = new Lookup(league, player, uggRegion);
+                lookup = new Lookup(league, player, uggRegion) { Followers = 1 };
                 if (byPuuid != null) lookups[byPuuid] = lookup;
                 if (byName != null) lookups[byName] = lookup;
                 Task.Run(lookup.RunAsync);
@@ -107,8 +123,9 @@ namespace PoroTool
 
         /// <summary>
         /// One player being looked up, shared by everyone who asks for them. It
-        /// runs to the end even when nobody waits any more (every step has a
-        /// timeout), so coming back to a view finds the result ready.
+        /// asks everyone once even when nobody waits any more (every step has a
+        /// timeout), so coming back to a view finds the result ready. Only what
+        /// failed is asked again, and only while somebody still follows.
         /// </summary>
         private sealed class Lookup
         {
@@ -125,13 +142,16 @@ namespace PoroTool
             private readonly object sync = new object();
             private string gameName, tagLine, puuid;
             private ClientRank rank;
-            private bool rankSettled, uggSettled, failed;
+            private bool rankSettled, uggSettled, complete, finished;
             private List<GameSummary> clientGames;
             private UggPlayers.Result ugg;
 
             private PlayerProfile current;
             private TaskCompletionSource<bool> changed = NewSignal();
             private long expiresTicks = DateTime.MaxValue.Ticks;   // while it runs
+
+            /// <summary>Who still wants to hear more. Guarded by the lock on lookups.</summary>
+            public int Followers;
 
             public DateTime Expires => new DateTime(Interlocked.Read(ref expiresTicks), DateTimeKind.Utc);
 
@@ -149,20 +169,75 @@ namespace PoroTool
             private static TaskCompletionSource<bool> NewSignal() =>
                 new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            /// <summary>What is known so far (null: nothing yet) and a task that ends when there is more.</summary>
-            public (PlayerProfile Profile, Task Next) Current()
+            /// <summary>What is known so far (null: nothing yet), a task that ends when there is more, and whether nothing more will come.</summary>
+            public (PlayerProfile Profile, Task Next, bool Finished) Current()
             {
-                lock (sync) return (current, changed.Task);
+                lock (sync) return (current, changed.Task, finished);
             }
+
+            // Call these two under the lock.
+            private bool ClientMissing => rank == null || clientGames == null;
+            private bool UggMissing => gameName.Length == 0 || tagLine.Length == 0 || uggRegion != null && (ugg == null || !ugg.Whole);
 
             public async Task RunAsync()
             {
                 await Task.WhenAll(FromClientAsync(), FromUggAsync()).ConfigureAwait(false);
 
+                Interlocked.Exchange(ref expiresTicks, (DateTime.UtcNow + KeepWhole).Ticks);
                 bool whole;
-                lock (sync) whole = !failed;
-                Interlocked.Exchange(ref expiresTicks, (DateTime.UtcNow + (whole ? KeepWhole : KeepPartial)).Ticks);
-                Publish(complete: true);
+                lock (sync)
+                {
+                    complete = true;
+                    finished = whole = !ClientMissing && !UggMissing;
+                    Publish();   // still under the lock: nobody may see "finished" without the result
+                }
+                if (whole) return;
+
+                await Task.WhenAll(RetryClientAsync(), RetryUggAsync()).ConfigureAwait(false);
+                TaskCompletionSource<bool> signal;
+                lock (sync)
+                {
+                    finished = true;
+                    // Whoever asks next (a new champ select or game) starts over.
+                    if (ClientMissing || UggMissing) Interlocked.Exchange(ref expiresTicks, 0);
+                    signal = changed;
+                }
+                signal.TrySetResult(true);
+            }
+
+            private async Task RetryClientAsync()
+            {
+                foreach (int wait in ClientRetriesMs)
+                {
+                    lock (sync) if (!ClientMissing) return;
+                    await Task.Delay(wait).ConfigureAwait(false);
+                    if (!StillFollowed()) return;
+                    await FromClientAsync().ConfigureAwait(false);
+                }
+            }
+
+            private async Task RetryUggAsync()
+            {
+                lock (sync) if (!UggMissing) return;
+                var wait = TimeSpan.FromMilliseconds(UggRetryMs);
+                while (wait > TimeSpan.Zero)
+                {
+                    await Task.Delay(wait + TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+                    if (!StillFollowed()) return;
+                    wait = uggRegion == null ? TimeSpan.Zero : UggPlayers.PauseLeft;
+                }
+                await FromUggAsync().ConfigureAwait(false);
+            }
+
+            /// <summary>When nobody does, the lookup is dropped as well: the next caller must not get one that has given up.</summary>
+            private bool StillFollowed()
+            {
+                lock (lookups)
+                {
+                    if (Followers > 0) return true;
+                    Interlocked.Exchange(ref expiresTicks, 0);
+                    return false;
+                }
             }
 
             // ---------- League client ----------
@@ -176,11 +251,13 @@ namespace PoroTool
                 }
                 if (puuid.Length == 0)
                 {
-                    lock (sync) { rankSettled = true; failed = true; }
+                    lock (sync) { if (rankSettled) return; rankSettled = true; }
                     Publish();   // u.gg may have answered already and waited for this
                     return;
                 }
-                await Task.WhenAll(LoadRankAsync(), LoadGamesAsync()).ConfigureAwait(false);
+                bool needRank, needGames;
+                lock (sync) { needRank = rank == null; needGames = clientGames == null; }
+                await Task.WhenAll(needRank ? LoadRankAsync() : Task.CompletedTask, needGames ? LoadGamesAsync() : Task.CompletedTask).ConfigureAwait(false);
             }
 
             private async Task LoadRankAsync()
@@ -189,9 +266,9 @@ namespace PoroTool
                     ReadRank(await Within(league.Get("/lol-ranked/v1/ranked-stats/" + Uri.EscapeDataString(puuid))).ConfigureAwait(false) as JsonObject)).ConfigureAwait(false);
                 lock (sync)
                 {
+                    if (complete && loaded == null) return;   // a retry without news
                     rank = loaded;
                     rankSettled = true;
-                    failed |= loaded == null;
                 }
                 Publish();
             }
@@ -211,8 +288,8 @@ namespace PoroTool
                 }
                 lock (sync)
                 {
+                    if (complete && loaded == null) return;
                     clientGames = loaded;
-                    failed |= loaded == null;
                 }
                 Publish();
             }
@@ -338,6 +415,7 @@ namespace PoroTool
                         {
                             gameName = found.Text("gameName");
                             tagLine = found.Text("tagLine");
+                            if (complete) Publish();   // a retry: the card is waiting for the name
                         }
                 }
                 if (uggRegion == null) return;
@@ -347,16 +425,17 @@ namespace PoroTool
                     : null;
                 lock (sync)
                 {
+                    // A retry only counts when it is better than what is there.
+                    if (complete && (loaded == null || !loaded.Whole && ugg != null)) return;
                     ugg = loaded;
                     uggSettled = true;
-                    failed |= loaded == null || !loaded.Whole;
                 }
                 Publish();
             }
 
             // ---------- Putting it together ----------
 
-            private void Publish(bool complete = false)
+            private void Publish()
             {
                 TaskCompletionSource<bool> signal;
                 lock (sync)
@@ -389,14 +468,18 @@ namespace PoroTool
                     profile.Division = ugg.Division;
                     profile.LeaguePoints = ugg.LeaguePoints;
                 }
-                // Wins and losses always come as a pair from one source.
-                if (rankSettled && profile.Losses < 0 && ugg != null && ugg.Losses >= 0)
+                // Wins and losses always come as a pair from one source. After a
+                // season reset u.gg can still have the old ones: not when the
+                // client knows of no rank, or of fewer wins, this season.
+                bool outdated = rank != null && ugg != null && (rank.Tier == "UNRANKED" || ugg.FromPreviousSeason && rank.Wins < ugg.Wins);
+                if (rankSettled && profile.Losses < 0 && ugg != null && ugg.Losses >= 0 && !outdated)
                 {
                     profile.Wins = ugg.Wins;
                     profile.Losses = ugg.Losses;
                 }
 
                 profile.Recent = MergeGames();
+                profile.GamesFailed = clientGames == null && profile.Recent.Count == 0;
                 if (ugg?.Champions?.Count > 0) profile.Champions = ugg.Champions;
                 else if (uggSettled) profile.Champions = CountChampions(profile.Recent);
                 return profile;
