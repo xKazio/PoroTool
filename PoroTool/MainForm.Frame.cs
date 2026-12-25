@@ -62,6 +62,11 @@ namespace PoroTool
             // would work it out with a title bar, again at every restore.
             Size = new Size(1296, 698);
 
+            // In the middle of the main screen, wherever the mouse happens to be.
+            var screen = Screen.PrimaryScreen.WorkingArea;
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(screen.X + Math.Max(0, (screen.Width - Width) / 2), screen.Y + Math.Max(0, (screen.Height - Height) / 2));
+
             header.Controls.Add(new HeaderLogo { Dock = DockStyle.Left, Width = 46 });
 
             settingsButton = new HeaderButton(HeaderAction.Settings) { Dock = DockStyle.Right, AccessibleName = "Settings" };

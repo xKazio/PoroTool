@@ -85,7 +85,6 @@ namespace PoroTool
             this.Controls.Add(this.statusStrip);
             this.MinimumSize = new System.Drawing.Size(810, 480);
             this.Name = "MainForm";
-            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
             this.Text = "Poro Tool";
             this.Load += new System.EventHandler(this.MainForm_Load);
             this.header.ResumeLayout(false);
