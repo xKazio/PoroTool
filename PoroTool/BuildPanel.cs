@@ -192,7 +192,6 @@ namespace PoroTool
         /// <summary>LCU position name, "" while the most played role isn't known yet.</summary>
         public string Position = "";
         public ChampionBuild Build;
-        public ChampionMeta Meta;
         /// <summary>The roles to choose from: those with real play, and the one shown.</summary>
         public List<string> Roles = new List<string>();
 
@@ -200,9 +199,9 @@ namespace PoroTool
     }
 
     /// <summary>
-    /// The part the build panel and the Builds tab share: loading a champion's
-    /// build without ever showing a late answer, drawing it once into a
-    /// picture, moving between two of those, tooltips and the export buttons.
+    /// The machinery under the build panel: loading a champion's build without
+    /// ever showing a late answer, drawing it once into a picture, moving
+    /// between two of those, tooltips and the export buttons.
     /// </summary>
     abstract class BuildSurface : Control
     {
@@ -244,12 +243,6 @@ namespace PoroTool
         protected readonly ExportButton ExportAll, ExportRunes, ExportItems, ExportSpells;
         private readonly PoroButton retry = new PoroButton { Text = "Try again", Visible = false };
 
-        /// <summary>A build is on screen (its champion and role), on the UI thread.</summary>
-        public event Action<long, string> BuildShown;
-
-        /// <summary>Also loads win rate, pick rate and matchups.</summary>
-        protected virtual bool WantsMeta => false;
-
         /// <param name="start">What to show until the first champion is asked for.</param>
         protected BuildSurface(Func<ChampionBuild, ExportParts, Task> export, BuildPhase start)
         {
@@ -290,12 +283,6 @@ namespace PoroTool
             }
             settling = true;
             hoverPause.Start();
-        }
-
-        /// <summary>The same without waiting for the champion to settle, for a deliberate choice.</summary>
-        protected void ShowChampionNow(long championId, string position)
-        {
-            if (Ask(championId, position)) Load(championId, asked.Position, 0);
         }
 
         private bool Ask(long championId, string position)
@@ -340,7 +327,7 @@ namespace PoroTool
                 Present(new BuildScene { Phase = BuildPhase.Loading, ChampionId = championId, Position = position, Roles = sameChampion ? scene.Roles : new List<string>() }, step);
             }
 
-            var fetch = FetchAsync(championId, position, WantsMeta);
+            var fetch = FetchAsync(championId, position);
             if (!fetch.IsCompleted && await Task.WhenAny(fetch, Task.Delay(PlaceholderAfterMs)) != fetch && Current(mine)) ShowPlaceholders();
             var next = await fetch;
             if (!Current(mine)) return;
@@ -362,37 +349,20 @@ namespace PoroTool
 
             target = (championId, next.Position);
             Present(next, step);
-            if (next.Phase == BuildPhase.Ready) BuildShown?.Invoke(championId, next.Position);
         }
 
         private bool Current(int mine) => mine == request && !IsDisposed;
 
         /// <summary>Never throws: what went wrong is the scene's phase.</summary>
-        private static async Task<BuildScene> FetchAsync(long championId, string position, bool wantsMeta)
+        private static async Task<BuildScene> FetchAsync(long championId, string position)
         {
             var result = new BuildScene { ChampionId = championId, Position = position };
             try
             {
                 var assets = GameAssets.EnsureLoadedAsync();
-                // Both files at once; the role may only be known after the first.
-                var meta = wantsMeta ? UggBuilds.GetMetaAsync(championId, position) : Task.FromResult<ChampionMeta>(null);
                 var build = await UggBuilds.GetAsync(championId, position).ConfigureAwait(false);
                 if (build == null && position.Length > 0) build = await UggBuilds.GetAsync(championId, "").ConfigureAwait(false);
                 await assets.ConfigureAwait(false);
-
-                if (wantsMeta)
-                {
-                    try
-                    {
-                        result.Meta = await meta.ConfigureAwait(false);
-                        if (build != null && result.Meta?.Position != build.Position)
-                            result.Meta = await UggBuilds.GetMetaAsync(championId, build.Position).ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Write("builds: no matchups, " + ex.Message);   // the build is worth showing without them
-                    }
-                }
 
                 result.Build = build;
                 result.Phase = build == null ? BuildPhase.NoData : BuildPhase.Ready;
@@ -442,7 +412,7 @@ namespace PoroTool
             string name = GameAssets.ChampionName(next.ChampionId);
             switch (next.Phase)
             {
-                case BuildPhase.Empty: return "Pick a champion to see its build.";
+                case BuildPhase.Empty: return "Your build shows up here once you lock in.";
                 case BuildPhase.NoData: return "u.gg has no build for " + (name.Length > 0 ? name : "this champion") + " yet.";
                 case BuildPhase.Offline: return "Couldn't reach u.gg.\nCheck your internet connection.";
                 default: return "";
@@ -738,11 +708,6 @@ namespace PoroTool
         {
             Tree = 18, Keystone = 30, Rune = 24, Shard = 16, HeaderRow = 23, KeystoneRow = 35, RuneRow = 28, ShardRow = 17
         };
-        public static readonly RuneSizes Large = new RuneSizes
-        {
-            Tree = 20, Keystone = 38, Rune = 30, Shard = 20, HeaderRow = 30, KeystoneRow = 50, RuneRow = 40, ShardRow = 24
-        };
-
         public int Height => Math.Max(HeaderRow + KeystoneRow + 3 * RuneRow, HeaderRow + 3 * RuneRow + ShardGap + 3 * ShardRow);
 
         /// <summary>The same icons with looser rows, up to the given height.</summary>
@@ -841,10 +806,10 @@ namespace PoroTool
 
         private void Box(Rectangle bounds, int radius, Color fill, Color border)
         {
-            if (g != null) Draw.RoundedBox(g, bounds, radius, fill, border);
+            if (g != null) Draw.Box(g, bounds, radius, fill, border);
         }
 
-        public void Card(Rectangle bounds) => Box(bounds, Theme.Radius + 2, Theme.Surface, Color.Empty);
+        public void Card(Rectangle bounds) => Box(bounds, Theme.Cut + 2, Theme.Surface, Color.Empty);
 
         public void Text(string text, Font font, Rectangle bounds, Color color, TextFormatFlags align = TextFormatFlags.Left | TextFormatFlags.VerticalCenter)
         {
@@ -892,7 +857,7 @@ namespace PoroTool
             var old = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (var brush = new TextureBrush(image))
-            using (var path = Draw.RoundedPath(bounds, shape == IconShape.Rounded ? 4 : bounds.Width / 2f))
+            using (var path = Draw.CutPath(bounds, shape == IconShape.Rounded ? 4 : bounds.Width / 2f))
             {
                 brush.TranslateTransform(bounds.X, bounds.Y);
                 g.FillPath(brush, path);
@@ -964,28 +929,6 @@ namespace PoroTool
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (var pen = new Pen(Theme.TextMuted, 1.5f)) g.DrawLines(pen, new[] { new PointF(x - 2, y - 3.5f), new PointF(x + 1.5f, y), new PointF(x - 2, y + 3.5f) });
             g.SmoothingMode = old;
-        }
-
-        /// <summary>One row per ability, one column per level; the level a point goes in is marked.</summary>
-        public void SkillGrid(Rectangle area, List<string> order, int rowHeight)
-        {
-            const string abilities = "QWER";
-            const int letter = 22, levels = 18;
-            double cell = (area.Width - letter) / (double)levels;
-            for (int row = 0; row < abilities.Length; row++)
-            {
-                int y = area.Y + row * rowHeight;
-                Text(abilities.Substring(row, 1), Theme.CardStrongFont, new Rectangle(area.X, y, letter, rowHeight - 3), Theme.TextPrimary);
-                for (int level = 0; level < levels; level++)
-                {
-                    int left = area.X + letter + (int)(level * cell), right = area.X + letter + (int)((level + 1) * cell);
-                    var box = new Rectangle(left, y, right - left - 1, rowHeight - 3);
-                    bool taken = level < order.Count && order[level].Length > 0 && order[level][0] == abilities[row];
-                    Box(box, 2, !taken ? Theme.SurfaceAlt : row == 3 ? Theme.Pink : Theme.SurfacePressed, Color.Empty);
-                    // Two digits need the pixel between the boxes as well.
-                    if (taken) Text((level + 1).ToString(), Theme.CardFont, Rectangle.Inflate(box, 2, 0), row == 3 ? Theme.OnPink : Theme.TextPrimary, AlignCenter);
-                }
-            }
         }
 
         // ---------- Runes ----------

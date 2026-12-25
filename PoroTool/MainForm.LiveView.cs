@@ -33,12 +33,12 @@ namespace PoroTool
         // Live view controls; null while the view is not on screen.
         private LiveBoard liveBoard;
         private BuildPanel liveBuildPanel;
+        private LiveLayout liveLayout;
         private Label revealPhaseLabel;
         private CheckBox dodgeArmCheckBox;
 
         private LiveRoster roster;
         private int rosterUpdatePending;
-        private (long ChampionId, string Position, bool Locked) shownBuild;
         private void InitLive()
         {
             liveSettings = LiveSettings.Load();
@@ -289,11 +289,13 @@ namespace PoroTool
 
         // ---------- View ----------
 
-        /// <summary>Toolbar on top, the build on the right (while there is room for it), cards in the rest.</summary>
+        /// <summary>Toolbar on top, the build of your champion on the right (while there is room for it), cards in the rest.</summary>
         private sealed class LiveLayout : Panel
         {
             private const int BarHeight = 32, BuildWidth = 264, MinWidthForBuild = 940;
             public Control Bar, Board, Build;
+            /// <summary>Only once there is a champion to show a build for; until then the cards take the whole width.</summary>
+            public bool ShowsBuild;
 
             public LiveLayout()
             {
@@ -307,7 +309,7 @@ namespace PoroTool
                 base.OnLayout(e);
                 if (Bar == null || Board == null || Build == null || Width < 10) return;
                 int top = BarHeight + Theme.Space2, height = Math.Max(0, Height - top);
-                bool build = Width >= MinWidthForBuild;
+                bool build = ShowsBuild && Width >= MinWidthForBuild;
                 Bar.SetBounds(0, 0, Width, BarHeight);
                 Build.SetBounds(Width - BuildWidth, top, BuildWidth, height);
                 Build.Visible = build;
@@ -459,7 +461,7 @@ namespace PoroTool
             liveBoard.PlayerClicked += slot =>
                 _ = OpenLookupAsync(new List<string> { slot.GameName + "#" + slot.TagLine }, "Opened " + slot.GameName + ".");
             liveBuildPanel = new BuildPanel(ExportBuildAsync);
-            shownBuild = default;
+            liveLayout = layout;
 
             layout.Bar = toolbar;
             layout.Board = liveBoard;
@@ -493,25 +495,18 @@ namespace PoroTool
         {
             if (liveBoard == null || liveBoard.IsDisposed) return;
             var snapshot = roster.Current;
-            liveBoard.ShowSnapshot(snapshot);
 
-            // The build of the champion you hover or have locked in.
+            // The build of your champion, from the moment it is locked in. The
+            // room for it comes first, so the cards are drawn in their final width.
             var me = snapshot.Allies.Find(c => c.Slot.IsLocalPlayer && c.HasPick)?.Slot;
-            var build = (ChampionId: me?.ChampionId ?? 0, Position: me?.Position ?? "", Locked: me?.ChampionLocked ?? false);
-            if (build == shownBuild) return;
-            bool same = build.ChampionId == shownBuild.ChampionId && build.Position == shownBuild.Position;
-            shownBuild = build;
-            if (same) return;
-            if (build.Locked || build.ChampionId == 0) liveBuildPanel?.ShowChampion(build.ChampionId, build.Position);
-            else _ = ShowHoveredBuildAsync(build, viewCts.Token);
-        }
-
-        /// <summary>Clicking through champions must not load a build for each one: only where you stop.</summary>
-        private async Task ShowHoveredBuildAsync((long ChampionId, string Position, bool Locked) build, CancellationToken token)
-        {
-            await Task.Delay(250);
-            if (token.IsCancellationRequested || build.ChampionId != shownBuild.ChampionId || build.Position != shownBuild.Position) return;
-            liveBuildPanel?.ShowChampion(build.ChampionId, build.Position);
+            bool picked = me != null && me.ChampionLocked;
+            if (liveLayout.ShowsBuild != picked)
+            {
+                liveLayout.ShowsBuild = picked;
+                liveLayout.PerformLayout();
+            }
+            liveBuildPanel.ShowChampion(picked ? me.ChampionId : 0, picked ? me.Position : "");
+            liveBoard.ShowSnapshot(snapshot);
         }
 
         private void UpdateLiveUi()

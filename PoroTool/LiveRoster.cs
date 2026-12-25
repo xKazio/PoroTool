@@ -377,7 +377,7 @@ namespace PoroTool
             for (int attempt = 0; attempt < 3 && found.Length == 0 && !token.IsCancellationRequested; attempt++)
             {
                 await Ask(league.GetRiotClient).ConfigureAwait(false);
-                await Ask(league.Get).ConfigureAwait(false);
+                await Ask(url => league.Get(url)).ConfigureAwait(false);
                 if (found.Length == 0) await Task.Delay(1000).ConfigureAwait(false);
             }
             if (found == "SG2") found = "SG";   // op.gg/etc. use SG

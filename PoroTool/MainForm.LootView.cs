@@ -798,16 +798,16 @@ namespace PoroTool
         {
             var row = rows[index];
             var fill = Theme.Mix(Theme.Mix(Theme.SurfaceAlt, Theme.Surface, row.Tick), Theme.SurfaceHover, glow * 0.8);
-            Draw.RoundedBox(g, bounds, Theme.Radius, fill, Color.Empty);
+            Draw.Box(g, bounds, Theme.Cut, fill, Color.Empty);
             PaintCheck(g, new Rectangle(bounds.X + 10, bounds.Y + (bounds.Height - CheckSize) / 2, CheckSize, CheckSize), row.Tick, glow);
 
             var box = new Rectangle(bounds.X + 36, bounds.Y + (bounds.Height - IconSize) / 2, IconSize, IconSize);
             var icon = icons.Get(row.IconUrl, IconSize, IconSize);
             row.IconMissing = icon == null && row.IconUrl != null;
             if (icon != null) PaintPicture(g, icon, box, 5, IconCrop);
-            else Draw.RoundedBox(g, box, 5, Theme.Canvas, Color.Empty);
+            else Draw.Box(g, box, 5, Theme.Canvas, Color.Empty);
             if (row.Tick < 1)   // left out: the picture steps back
-                Draw.RoundedBox(g, box, 5, Color.FromArgb((int)((1 - row.Tick) * 110), Theme.SurfaceAlt), Color.Empty);
+                Draw.Box(g, box, 5, Color.FromArgb((int)((1 - row.Tick) * 110), Theme.SurfaceAlt), Color.Empty);
 
             bool stack = row.Count > 1;
             int right = bounds.Right - (stack ? StepperWidth + 12 : 10);
@@ -819,12 +819,12 @@ namespace PoroTool
 
         private static void PaintStepper(Graphics g, Row row, Rectangle area, int hot)
         {
-            Draw.RoundedBox(g, area, 5, Theme.Canvas, Color.Empty);
+            Draw.Box(g, area, 5, Theme.Canvas, Color.Empty);
             for (int side = -1; side <= 1; side += 2)
             {
                 var half = new Rectangle(side < 0 ? area.X : area.Right - StepWidth, area.Y, StepWidth, area.Height);
                 bool possible = side < 0 ? row.Amount > 0 : row.Amount < row.Count;
-                if (hot == side && possible) Draw.RoundedBox(g, half, 5, Theme.SurfacePressed, Color.Empty);
+                if (hot == side && possible) Draw.Box(g, half, 5, Theme.SurfacePressed, Color.Empty);
                 int cx = half.X + half.Width / 2, cy = half.Y + half.Height / 2;
                 using (var pen = new Pen(possible ? Theme.TextPrimary : Theme.Hairline, 2))
                 {

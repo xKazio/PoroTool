@@ -8,7 +8,7 @@ namespace PoroTool
     /// the client given in POROTOOL_LCU ("token:port:riotToken:riotPort")
     /// instead of looking for a real one, and leaves Discord, autostart, the
     /// update check and the League processes alone. Release builds contain
-    /// none of this: Active is a constant false there.
+    /// none of this: Active is always false there.
     /// </summary>
     static class DevMode
     {
@@ -33,8 +33,8 @@ namespace PoroTool
         public const string Profile = "";
         public const string StartTab = "";
         public const string PerfLog = "";
-        public const bool Background = false;
-        public const bool Active = false;
+        public static bool Background => false;
+        public static bool Active => false;
         public static (string AuthToken, string Port, string RiotToken, string RiotPort)? Credentials => null;
 #endif
 

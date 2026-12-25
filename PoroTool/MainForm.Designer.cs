@@ -36,7 +36,7 @@ namespace PoroTool
             this.header.Dock = System.Windows.Forms.DockStyle.Top;
             this.header.Name = "header";
             this.header.Padding = new System.Windows.Forms.Padding(8, 0, 8, 0);
-            this.header.Size = new System.Drawing.Size(1180, 44);
+            this.header.Size = new System.Drawing.Size(1280, 44);
             this.header.TabIndex = 0;
             //
             // tabStrip
@@ -58,7 +58,7 @@ namespace PoroTool
             this.statusStrip.Controls.Add(this.statusDivider);
             this.statusStrip.Dock = System.Windows.Forms.DockStyle.Bottom;
             this.statusStrip.Name = "statusStrip";
-            this.statusStrip.Size = new System.Drawing.Size(1180, 28);
+            this.statusStrip.Size = new System.Drawing.Size(1280, 28);
             this.statusStrip.TabIndex = 2;
             //
             // messageLabel
@@ -75,16 +75,15 @@ namespace PoroTool
             //
             this.statusDivider.Dock = System.Windows.Forms.DockStyle.Top;
             this.statusDivider.Name = "statusDivider";
-            this.statusDivider.Size = new System.Drawing.Size(1180, 1);
+            this.statusDivider.Size = new System.Drawing.Size(1280, 1);
             this.statusDivider.TabIndex = 1;
             //
             // MainForm
             //
-            this.ClientSize = new System.Drawing.Size(1180, 640);
             this.Controls.Add(this.featurePanel);
             this.Controls.Add(this.header);
             this.Controls.Add(this.statusStrip);
-            this.MinimumSize = new System.Drawing.Size(760, 480);
+            this.MinimumSize = new System.Drawing.Size(810, 480);
             this.Name = "MainForm";
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
             this.Text = "Poro Tool";

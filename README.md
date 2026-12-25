@@ -13,7 +13,8 @@ A small desktop utility for League of Legends that does the boring loot work for
 - **Buy missing champions** — buys every champion you don't own with Blue Essence, cheapest first, and leaves the rest when the essence runs out. Never spends RP.
 - **Friends cleanup** — search and tick friends on a checklist, then bulk unfriend or block them in one go.
 - **API console** — send raw requests to the LCU and inspect the responses.
-- **Lobby reveal** — shows your champ-select teammates' Riot IDs (even while names are hidden), read from your local client.
+- **Live board** — your champ-select teammates' Riot IDs (even while names are hidden), with rank, LP, win rate, champion record and last games on a card each; in game the enemy team too. Ranks and games come from your local client, win rates and champion records from u.gg, which gets the players' Riot IDs for that (Settings > Player data turns it off).
+- **Build for your pick** — once you lock in: u.gg's most played runes, spells, items and skill order for your champion and role, and one click to export them into League.
 - **Auto-accept** the ready check.
 - **Multi-search** — open an OP.GG / DeepLoL / U.GG / Tracker.gg lookup for the revealed players.
 - **Dodge** — leave champ select now, or arm a last-second dodge that fires just before the game starts. Riot no longer lets apps leave ranked/normal champ select, so there Poro Tool closes League and starts it again (a normal dodge, ~15–30 s); where the client still allows quitting it just leaves.

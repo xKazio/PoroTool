@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -32,6 +32,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="logo.ico" />
+    <EmbeddedResource Include="mark.png" />
     <EmbeddedResource Include="discord.png" />
     <EmbeddedResource Include="github.png" />
   </ItemGroup>

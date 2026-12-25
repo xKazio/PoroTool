@@ -308,7 +308,7 @@ namespace PoroTool
             protected override void OnPaint(PaintEventArgs e)
             {
                 e.Graphics.Clear(Parent?.BackColor ?? Theme.Canvas);
-                Draw.RoundedBox(e.Graphics, ClientRectangle, Theme.Radius, Theme.SurfaceAlt, Theme.Mix(Theme.Hairline, Theme.Pink, focus.Value));
+                Draw.Box(e.Graphics, ClientRectangle, Theme.Cut, Theme.SurfaceAlt, Theme.Mix(Theme.Hairline, Theme.Pink, focus.Value));
             }
         }
 

@@ -12,28 +12,39 @@ namespace PoroTool
     /// <summary>Drawing helpers shared by the custom-painted controls.</summary>
     static class Draw
     {
-        public static GraphicsPath RoundedPath(RectangleF r, float radius)
+        /// <summary>
+        /// The app's one shape: a rectangle with the top left and the bottom
+        /// right corner cut off. A cut of half its size or more makes a circle.
+        /// </summary>
+        public static GraphicsPath CutPath(RectangleF r, float cut)
         {
             var path = new GraphicsPath();
-            float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
-            if (d <= 0) { path.AddRectangle(r); return path; }
-            path.AddArc(r.X, r.Y, d, d, 180, 90);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
+            if (cut * 2 >= r.Width && cut * 2 >= r.Height) { path.AddEllipse(r); return path; }
+            cut = Math.Min(cut, Math.Min(r.Width, r.Height) / 2.5f);
+            if (cut <= 0) { path.AddRectangle(r); return path; }
+            path.AddPolygon(new[]
+            {
+                new PointF(r.X + cut, r.Y), new PointF(r.Right, r.Y), new PointF(r.Right, r.Bottom - cut),
+                new PointF(r.Right - cut, r.Bottom), new PointF(r.X, r.Bottom), new PointF(r.X, r.Y + cut)
+            });
             return path;
         }
 
-        /// <summary>Filled rounded rectangle with an optional 1 px border (Color.Empty for none).</summary>
-        public static void RoundedBox(Graphics g, Rectangle bounds, int radius, Color fill, Color border)
+        /// <summary>Filled box with cut corners and an optional 1 px border (Color.Empty for none).</summary>
+        public static void Box(Graphics g, Rectangle bounds, int cut, Color fill, Color border)
         {
             if (bounds.Width <= 1 || bounds.Height <= 1) return;
             var old = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = RoundedPath(new RectangleF(bounds.X + 0.5f, bounds.Y + 0.5f, bounds.Width - 1, bounds.Height - 1), radius))
+            using (var path = CutPath(new RectangleF(bounds.X + 0.5f, bounds.Y + 0.5f, bounds.Width - 1, bounds.Height - 1), cut))
             {
-                if (fill.A > 0) using (var brush = new SolidBrush(fill)) g.FillPath(brush, path);
+                // Half a pixel wider on every side, so an unbordered box fills its bounds to the edge.
+                if (fill.A > 0)
+                    using (var brush = new SolidBrush(fill))
+                    {
+                        g.FillPath(brush, path);
+                        if (fill.A == 255) using (var rim = new Pen(fill)) g.DrawPath(rim, path);
+                    }
                 if (!border.IsEmpty) using (var pen = new Pen(border)) g.DrawPath(pen, path);
             }
             g.SmoothingMode = old;
@@ -56,13 +67,25 @@ namespace PoroTool
                 : TextRenderer.MeasureText(text, font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
         }
 
+        /// <summary>A card's heading: capitals behind a short slanted stroke in the accent colour.</summary>
+        public static void Title(Graphics g, string text, Rectangle bounds)
+        {
+            var old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float y = bounds.Y + bounds.Height / 2f - 6;
+            using (var brush = new SolidBrush(Theme.Pink))
+                g.FillPolygon(brush, new[] { new PointF(bounds.X + 4, y), new PointF(bounds.X + 7, y), new PointF(bounds.X + 3, y + 12), new PointF(bounds.X, y + 12) });
+            g.SmoothingMode = old;
+            Text(g, text.ToUpperInvariant(), Theme.TabFont, new Rectangle(bounds.X + 13, bounds.Y, bounds.Width - 13, bounds.Height), Theme.TextPrimary);
+        }
+
         /// <summary>Left or right chevron for the overflow arrows.</summary>
         public static void Chevron(Graphics g, Rectangle bounds, bool left, Color color)
         {
             var old = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float cx = bounds.X + bounds.Width / 2f, cy = bounds.Y + bounds.Height / 2f, s = left ? 1 : -1;
-            using (var pen = new Pen(color, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            using (var pen = new Pen(color, 1.8f) { LineJoin = LineJoin.Miter })
                 g.DrawLines(pen, new[] { new PointF(cx + 3 * s, cy - 5), new PointF(cx - 3 * s, cy), new PointF(cx + 3 * s, cy + 5) });
             g.SmoothingMode = old;
         }
@@ -184,12 +207,12 @@ namespace PoroTool
                 if (!border.IsEmpty) border = Theme.Mix(border, behind, 0.6);
             }
 
-            Draw.RoundedBox(g, ClientRectangle, Theme.Radius, fill, border);
+            Draw.Box(g, ClientRectangle, Theme.Cut, fill, border);
             if (Focused && ShowFocusCues)
             {
                 var ring = ClientRectangle;
                 ring.Inflate(-2, -2);
-                Draw.RoundedBox(g, ring, Theme.Radius - 2, Color.Transparent, BackColor == Theme.Pink ? Theme.OnPink : Theme.Pink);
+                Draw.Box(g, ring, Theme.Cut - 2, Color.Transparent, BackColor == Theme.Pink ? Theme.OnPink : Theme.Pink);
             }
 
             var content = new Rectangle(Padding.Left + 6, Padding.Top, Width - Padding.Horizontal - 12, Height - Padding.Vertical);
@@ -261,14 +284,10 @@ namespace PoroTool
             var fill = Theme.Mix(Theme.Mix(Theme.SurfacePressed, Theme.Hairline, 0.3), Theme.Pink, on);
             fill = Theme.Mix(fill, Color.White, hover.Value * 0.08);
             if (!Enabled) fill = Theme.Mix(fill, Theme.Canvas, 0.5);
-            Draw.RoundedBox(g, track, TrackHeight / 2, fill, Focused && ShowFocusCues ? Theme.TextPrimary : Color.Empty);
+            Draw.Box(g, track, 5, fill, Focused && ShowFocusCues ? Theme.TextPrimary : Color.Empty);
 
-            var old = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float knob = TrackHeight - 6, x = 3 + (float)(on * (TrackWidth - knob - 6));
-            using (var brush = new SolidBrush(Theme.Mix(Theme.TextPrimary, Theme.OnPink, on)))
-                g.FillEllipse(brush, x, track.Y + 3, knob, knob);
-            g.SmoothingMode = old;
+            int knob = TrackHeight - 6, x = 3 + (int)Math.Round(on * (TrackWidth - knob - 6));
+            Draw.Box(g, new Rectangle(x, track.Y + 3, knob, knob), 3, Theme.Mix(Theme.TextMuted, Theme.OnPink, on), Color.Empty);
 
             var text = new Rectangle(TrackWidth + TextGap, 0, Width - TrackWidth - TextGap, Height);
             Draw.Text(g, DisplayText, Font, text, Enabled ? ForeColor : Theme.TextMuted);
@@ -363,9 +382,8 @@ namespace PoroTool
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.Clear(Parent?.BackColor ?? Theme.Canvas);
-            Draw.RoundedBox(e.Graphics, ClientRectangle, Theme.Radius + 2, Theme.Surface, Color.Empty);
-            if (title.Length > 0)
-                Draw.Text(e.Graphics, title, Theme.RowHeaderFont, new Rectangle(14, 10, Width - 28, 20), Theme.TextPrimary);
+            Draw.Box(e.Graphics, ClientRectangle, Theme.Cut + 5, Theme.Surface, Color.Empty);
+            if (title.Length > 0) Draw.Title(e.Graphics, title, new Rectangle(14, 10, Width - 28, 20));
         }
     }
 
@@ -502,13 +520,15 @@ namespace PoroTool
     /// </summary>
     sealed class TabStrip : Control
     {
-        private const int ArrowWidth = 30, TabPadding = 13;
+        private const int ArrowWidth = 30, TabPadding = 8, IconSize = 16, IconGap = 6;
 
         private readonly List<string> titles = new List<string>();
+        private readonly List<Glyph> icons = new List<Glyph>();
         private readonly List<int> lefts = new List<int>();     // in content coordinates, with a final right edge
         private readonly AnimatedValue scroll, indicatorLeft, indicatorRight, leftArrow, rightArrow;
         private int selected = -1, hoverTab = -1, focusTab = -1;
         private int hoverArrow;                                 // -1 left, 1 right
+        private bool fromKeyboard;                              // only then is the focused tab outlined
 
         /// <summary>Raised when the user picks a tab (also the one already selected, to reload it).</summary>
         public event Action<int> TabClicked;
@@ -527,16 +547,21 @@ namespace PoroTool
             rightArrow = new AnimatedValue(this, 0, Theme.MotionFast, Invalidate);
         }
 
-        public void SetTabs(IEnumerable<string> names)
+        public void SetTabs(IEnumerable<(string Title, Glyph Icon)> names)
         {
             titles.Clear();
-            titles.AddRange(names);
+            icons.Clear();
+            foreach (var (title, icon) in names)
+            {
+                titles.Add(title.ToUpperInvariant());
+                icons.Add(icon);
+            }
             lefts.Clear();
             int x = 0;
             foreach (string title in titles)
             {
                 lefts.Add(x);
-                x += Draw.TextWidth(title, Font) + TabPadding * 2;
+                x += IconSize + IconGap + Draw.TextWidth(title, Font) + TabPadding * 2;
             }
             lefts.Add(x);
             Invalidate();
@@ -547,7 +572,8 @@ namespace PoroTool
             get => selected;
             set
             {
-                if (value < 0 || value >= titles.Count) return;
+                if (value >= titles.Count) return;
+                if (value < 0) { selected = -1; Invalidate(); return; }   // something outside the strip is on screen
                 bool first = selected < 0;
                 selected = focusTab = value;
                 AccessibleName = titles[value] + " tab";
@@ -600,6 +626,15 @@ namespace PoroTool
             return -1;
         }
 
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg != 0x0084) return;   // WM_NCHITTEST
+            // Beside the tabs, and along the very top, this is the window's title bar.
+            var point = PointToClient(new Point(unchecked((int)m.LParam.ToInt64())));
+            if (point.Y < 5 || TabAt(point) < 0 && ArrowAt(point) == 0) m.Result = (IntPtr)(-1);
+        }
+
         private int ArrowAt(Point p)
         {
             if (!Overflows) return 0;
@@ -618,18 +653,23 @@ namespace PoroTool
             {
                 var tab = new Rectangle(offset + lefts[i], 0, lefts[i + 1] - lefts[i], Height);
                 if (tab.Right < view.X || tab.X > view.Right) continue;
-                if (i == hoverTab && i != selected)
-                    Draw.RoundedBox(g, new Rectangle(tab.X + 2, 6, tab.Width - 4, Height - 12), Theme.Radius, Theme.Surface, Color.Empty);
-                if (i == focusTab && Focused && ShowFocusCues)
-                    Draw.RoundedBox(g, new Rectangle(tab.X + 2, 6, tab.Width - 4, Height - 12), Theme.Radius, Color.Transparent, Theme.Pink);
-                Draw.Text(g, titles[i], Font, tab, i == selected || i == hoverTab ? Theme.TextPrimary : Theme.TextMuted,
-                          TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                bool on = i == selected, hot = i == hoverTab;
+                if (hot && !on) Draw.Box(g, new Rectangle(tab.X + 2, 7, tab.Width - 4, Height - 14), Theme.Cut, Theme.Surface, Color.Empty);
+                if (i == focusTab && Focused && fromKeyboard)
+                    Draw.Box(g, new Rectangle(tab.X + 2, 7, tab.Width - 4, Height - 14), Theme.Cut, Color.Transparent, Theme.Pink);
+                var color = on || hot ? Theme.TextPrimary : Theme.TextMuted;
+                Glyphs.Paint(g, icons[i], new RectangleF(tab.X + TabPadding, (Height - IconSize) / 2, IconSize, IconSize), color, on ? Theme.Pink : color);
+                Draw.Text(g, titles[i], Font, new Rectangle(tab.X + TabPadding + IconSize + IconGap, 1, tab.Width, Height), color);
             }
 
             if (selected >= 0)
             {
-                int left = offset + (int)Math.Round(indicatorLeft.Value) + TabPadding, right = offset + (int)Math.Round(indicatorRight.Value) - TabPadding;
-                Draw.RoundedBox(g, new Rectangle(left, Height - 4, Math.Max(2, right - left), 3), 1, Theme.Pink, Color.Empty);
+                // A slanted bar, like the strokes in front of the card titles.
+                float left = offset + (float)indicatorLeft.Value + 6, right = offset + (float)indicatorRight.Value - 6;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var brush = new SolidBrush(Theme.Pink))
+                    g.FillPolygon(brush, new[] { new PointF(left + 4, Height - 3), new PointF(right, Height - 3), new PointF(right - 4, Height), new PointF(left, Height) });
+                g.SmoothingMode = SmoothingMode.Default;
             }
             g.ResetClip();
 
@@ -642,7 +682,7 @@ namespace PoroTool
         {
             // Stays in place but dims when there is nothing more that way, so the tabs never jump.
             if (hot && strength > 0.5)
-                Draw.RoundedBox(g, new Rectangle(bounds.X + 2, 6, bounds.Width - 4, bounds.Height - 12), Theme.Radius, Theme.SurfaceHover, Color.Empty);
+                Draw.Box(g, new Rectangle(bounds.X + 2, 6, bounds.Width - 4, bounds.Height - 12), Theme.Cut, Theme.SurfaceHover, Color.Empty);
             Draw.Chevron(g, bounds, left, Theme.Mix(Theme.Hairline, Theme.TextPrimary, strength));
         }
 
@@ -700,13 +740,24 @@ namespace PoroTool
                 case Keys.Enter: case Keys.Space: TabClicked?.Invoke(from); return;
                 default: return;
             }
+            fromKeyboard = true;
             Reveal(focusTab);
             Invalidate();
             e.Handled = true;
         }
 
-        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            // The window gives the first control the focus by itself; that is no reason for a frame.
+            fromKeyboard = MouseButtons == MouseButtons.None && (GetKeyState((int)Keys.Tab) & 0x8000) != 0;
+            Invalidate();
+        }
+
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); focusTab = selected; Invalidate(); }
+
+        [DllImport("user32.dll")]
+        private static extern short GetKeyState(int key);
     }
 
     /// <summary>

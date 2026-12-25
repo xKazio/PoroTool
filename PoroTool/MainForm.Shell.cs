@@ -16,6 +16,7 @@ namespace PoroTool
         private sealed class ViewTab
         {
             public string Title;
+            public Glyph Icon;
             public Action<Panel> Build;
             /// <summary>The view reads from the League client as soon as it opens.</summary>
             public bool NeedsLeague;
@@ -30,7 +31,8 @@ namespace PoroTool
 
         private void InitShell()
         {
-            Theme.DarkTitleBar(this);
+            Theme.DarkTitleBar(this);   // still colours the frame's edge
+            InitFrame();
             BackColor = Theme.Canvas;
             header.BackColor = Theme.Sidebar;
             tabStrip.BackColor = Theme.Sidebar;
@@ -43,20 +45,20 @@ namespace PoroTool
 
             tabs = new List<ViewTab>
             {
-                new ViewTab { Title = "Live", Build = BuildLiveView, OwnEntrance = true },
-                new ViewTab { Title = "Builds", Build = BuildBuildsView, OwnEntrance = true },
-                new ViewTab { Title = "Ragequeue", Build = BuildRagequeueView },
-                new ViewTab { Title = "Loot", Build = BuildLootView, NeedsLeague = true },
-                new ViewTab { Title = "Profile", Build = BuildProfileView, NeedsLeague = true },
-                new ViewTab { Title = "Background", Build = BuildBackgroundView, NeedsLeague = true },
-                new ViewTab { Title = "Friends", Build = BuildFriendsView, NeedsLeague = true },
-                new ViewTab { Title = "Buy champions", Build = BuildBuyChampionsView, NeedsLeague = true },
-                new ViewTab { Title = "Purchase dates", Build = BuildPurchaseDatesView, NeedsLeague = true },
-                new ViewTab { Title = "Discord", Build = BuildDiscordView },
-                new ViewTab { Title = "API console", Build = BuildApiConsoleView },
-                new ViewTab { Title = "Settings", Build = BuildSettingsView },
+                new ViewTab { Title = "Live", Icon = Glyph.Live, Build = BuildLiveView, OwnEntrance = true },
+                new ViewTab { Title = "Ragequeue", Icon = Glyph.Bolt, Build = BuildRagequeueView },
+                new ViewTab { Title = "Loot", Icon = Glyph.Chest, Build = BuildLootView, NeedsLeague = true },
+                new ViewTab { Title = "Profile", Icon = Glyph.Badge, Build = BuildProfileView, NeedsLeague = true },
+                new ViewTab { Title = "Background", Icon = Glyph.Picture, Build = BuildBackgroundView, NeedsLeague = true },
+                new ViewTab { Title = "Friends", Icon = Glyph.Friends, Build = BuildFriendsView, NeedsLeague = true },
+                new ViewTab { Title = "Buy champions", Icon = Glyph.Coin, Build = BuildBuyChampionsView, NeedsLeague = true },
+                new ViewTab { Title = "Purchase dates", Icon = Glyph.Calendar, Build = BuildPurchaseDatesView, NeedsLeague = true },
+                new ViewTab { Title = "Discord", Icon = Glyph.Chat, Build = BuildDiscordView },
+                new ViewTab { Title = "API console", Icon = Glyph.Console, Build = BuildApiConsoleView },
+                new ViewTab { Title = "Settings", Icon = Glyph.Sliders, Build = BuildSettingsView },
             };
-            tabStrip.SetTabs(tabs.ConvertAll(t => t.Title));
+            // The last one, the settings, has its own button next to the window buttons.
+            tabStrip.SetTabs(tabs.GetRange(0, tabs.Count - 1).ConvertAll(t => (t.Title, t.Icon)));
             tabStrip.TabClicked += ShowTab;
         }
 
@@ -88,7 +90,8 @@ namespace PoroTool
             });
 
             // Only now: the underline would glide while the thread is still busy building, and arrive in one jump.
-            tabStrip.Selected = index;
+            tabStrip.Selected = index < tabs.Count - 1 ? index : -1;
+            settingsButton.Selected = index == tabs.Count - 1;
             tabStrip.Update();
 
             if (switching && (waitingForLeague || !tab.OwnEntrance)) ViewReveal.Play(featurePanel);
@@ -110,6 +113,7 @@ namespace PoroTool
         {
             liveBoard = null;
             liveBuildPanel = null;
+            liveLayout = null;
             revealPhaseLabel = null;
             dodgeArmCheckBox = null;
             discordStateLabel = null;

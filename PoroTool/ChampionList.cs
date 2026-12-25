@@ -191,7 +191,7 @@ namespace PoroTool
         {
             var g = e.Graphics;
             g.Clear(Parent?.BackColor ?? Theme.Surface);
-            Draw.RoundedBox(g, ClientRectangle, Theme.Radius, Theme.SurfaceAlt, Focused ? Theme.Pink : Theme.Hairline);
+            Draw.Box(g, ClientRectangle, Theme.Cut, Theme.SurfaceAlt, Focused ? Theme.Pink : Theme.Hairline);
 
             if (rows.Count == 0)
             {
@@ -207,7 +207,7 @@ namespace PoroTool
             g.SetClip(new Rectangle(Inset, Inset, Width - Inset * 2, ViewHeight));
             for (int i = 0; i < rows.Count; i++) if (i != selected) DrawRow(g, i);
             if (selected >= 0) DrawRow(g, selected);   // on top while it passes a neighbour
-            if (Overflows) Draw.RoundedBox(g, Thumb, ThumbWidth / 2, thumbGrab >= 0 ? Theme.TextMuted : Theme.Hairline, Color.Empty);
+            if (Overflows) Draw.Box(g, Thumb, ThumbWidth / 2, thumbGrab >= 0 ? Theme.TextMuted : Theme.Hairline, Color.Empty);
             g.ResetClip();
         }
 
@@ -220,7 +220,7 @@ namespace PoroTool
             var fill = index == selected ? Theme.SurfacePressed : Theme.Mix(Theme.SurfaceAlt, Theme.SurfaceHover, row.Hover.Value);
             var box = bounds;
             box.Inflate(0, -1);
-            if (index == selected || row.Hover.Value > 0) Draw.RoundedBox(g, box, Theme.Radius - 2, fill, Color.Empty);
+            if (index == selected || row.Hover.Value > 0) Draw.Box(g, box, Theme.Cut - 2, fill, Color.Empty);
             else fill = Theme.SurfaceAlt;
 
             double arrived = row.Arrived.Value;
@@ -235,10 +235,10 @@ namespace PoroTool
             var icon = new Rectangle(x, bounds.Y + (bounds.Height - IconSize) / 2, IconSize, IconSize);
             var image = images.Get(DataDragon.CommunityChampionIconUrl(row.Id), IconSize, IconSize);
             if (image != null) g.DrawImage(image, icon);
-            else Draw.RoundedBox(g, icon, 4, Theme.SurfaceHover, Color.Empty);
+            else Draw.Box(g, icon, 4, Theme.SurfaceHover, Color.Empty);
 
             x = icon.Right + 9;
-            if (row.Name == null) Draw.RoundedBox(g, new Rectangle(x, bounds.Y + bounds.Height / 2 - 5, 84, 10), 5, Theme.SurfaceHover, Color.Empty);
+            if (row.Name == null) Draw.Box(g, new Rectangle(x, bounds.Y + bounds.Height / 2 - 5, 84, 10), 5, Theme.SurfaceHover, Color.Empty);
             else Draw.Text(g, row.Name, Font, Rectangle.FromLTRB(x, bounds.Y, bounds.Right - 6, bounds.Bottom),
                            Theme.Mix(fill, Theme.TextPrimary, arrived));
         }
@@ -378,7 +378,7 @@ namespace PoroTool
             e.Graphics.Clear(Parent?.BackColor ?? Theme.Surface);
             var image = championId > 0 ? images.Get(DataDragon.CommunityChampionIconUrl(championId), Width, Height) : null;
             if (image != null) e.Graphics.DrawImage(image, ClientRectangle);
-            else Draw.RoundedBox(e.Graphics, ClientRectangle, 4, Theme.SurfaceAlt, Theme.Hairline);
+            else Draw.Box(e.Graphics, ClientRectangle, 4, Theme.SurfaceAlt, Theme.Hairline);
         }
     }
 }

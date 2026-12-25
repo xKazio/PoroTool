@@ -13,23 +13,26 @@ namespace PoroTool
         private DarkDialog(string title, string text, string yes, string no, bool danger)
         {
             Text = title;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterParent;
-            MinimizeBox = MaximizeBox = ShowInTaskbar = ShowIcon = false;
+            ShowInTaskbar = false;
             BackColor = Theme.Canvas;
-            Theme.DarkTitleBar(this);
 
-            const int width = 440, margin = 20, buttonHeight = 34, barHeight = 58;
+            const int width = 440, margin = 20, buttonHeight = 34, barHeight = 58, titleHeight = 44;
             const TextFormatFlags wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
             int textHeight = Math.Min(420, TextRenderer.MeasureText(text, Theme.RowFont, new Size(width - margin * 2, int.MaxValue), wrap).Height + 6);
-            ClientSize = new Size(width, margin + textHeight + margin + barHeight);
+            ClientSize = new Size(width, titleHeight + textHeight + margin + barHeight);
 
-            var bar = new Panel { Dock = DockStyle.Bottom, Height = barHeight, BackColor = Theme.Sidebar };
+            var bar = new Panel { Bounds = new Rectangle(1, ClientSize.Height - barHeight - 1, width - 2, barHeight), BackColor = Theme.Sidebar };
             var message = new Label
             {
                 Text = text, Font = Theme.RowFont, ForeColor = Theme.TextPrimary, UseMnemonic = false,
-                Bounds = new Rectangle(margin, margin, width - margin * 2, textHeight)
+                Bounds = new Rectangle(margin, titleHeight, width - margin * 2, textHeight)
             };
+
+            // In the form before the buttons: the focus can only be put on a control that is.
+            Controls.Add(message);
+            Controls.Add(bar);
 
             PoroButton MakeButton(string caption, DialogResult result)
             {
@@ -59,9 +62,30 @@ namespace PoroTool
                 CancelButton = AcceptButton = confirm;
             }
             confirm.Location = new Point(right - confirm.Width, (barHeight - buttonHeight) / 2);
+        }
 
-            Controls.Add(message);
-            Controls.Add(bar);
+        // The Windows drop shadow, which a window without a frame doesn't get by itself.
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var parameters = base.CreateParams;
+                parameters.ClassStyle |= 0x20000;
+                return parameters;
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Draw.Title(e.Graphics, Text, new Rectangle(20, 12, Width - 40, 20));
+            using (var pen = new Pen(Theme.Hairline)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x0084 && m.Result == (IntPtr)1) m.Result = (IntPtr)2;   // drag it anywhere
         }
 
         /// <summary>Asks before doing something; true only when the action button was pressed.</summary>

@@ -389,7 +389,7 @@ namespace PoroTool
             {
                 g.Clear(Theme.Canvas);
                 bool me = card.Data.Slot.IsLocalPlayer && shown.Allies.Count > 1;
-                Draw.RoundedBox(g, new Rectangle(Point.Empty, size), Theme.Radius, Theme.Surface, me ? Theme.Mix(Theme.Surface, Theme.Pink, 0.6) : Color.Empty);
+                Draw.Box(g, new Rectangle(Point.Empty, size), Theme.Cut, Theme.Surface, me ? Theme.Mix(Theme.Surface, Theme.Pink, 0.6) : Color.Empty);
                 var plan = card.Data.Slot.Enemy ? enemyPlan : allyPlan;
                 if (plan.Compact) RenderChampion(g, card, size);
                 else RenderPlayer(g, card, size, plan);
@@ -461,19 +461,19 @@ namespace PoroTool
 
         /// <summary>Holds the place of something that is still loading.</summary>
         private static void Skeleton(Graphics g, int x, int y, int width, int height) =>
-            Draw.RoundedBox(g, new Rectangle(x, y, width, height), 4, Theme.SurfaceHover, Color.Empty);
+            Draw.Box(g, new Rectangle(x, y, width, height), 4, Theme.SurfaceHover, Color.Empty);
 
         /// <summary>A square picture with rounded corners, or its empty place.</summary>
         private static void Tile(Graphics g, Image image, int x, int y, int size, Color behind, bool faint = false)
         {
-            if (image == null) { Draw.RoundedBox(g, new Rectangle(x, y, size, size), 4, Theme.SurfaceHover, Color.Empty); return; }
+            if (image == null) { Draw.Box(g, new Rectangle(x, y, size, size), 4, Theme.SurfaceHover, Color.Empty); return; }
             g.DrawImage(image, x, y, size, size);
             if (faint) using (var veil = new SolidBrush(Color.FromArgb(120, behind))) g.FillRectangle(veil, x, y, size, size);
 
             // The corners are painted over: clipping to a round shape would leave jagged edges.
             var old = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = Draw.RoundedPath(new RectangleF(x, y, size - 0.5f, size - 0.5f), size >= 30 ? 5 : 3))
+            using (var path = Draw.CutPath(new RectangleF(x, y, size - 0.5f, size - 0.5f), size >= 30 ? 5 : 3))
             using (var brush = new SolidBrush(behind))
             {
                 path.AddRectangle(new RectangleF(x - 1, y - 1, size + 2, size + 2));
@@ -551,7 +551,7 @@ namespace PoroTool
             {
                 var bar = new Rectangle(Pad, y + 5, width, 4);
                 bool known = profile != null && profile.Games > 0;
-                if (known || loading) Draw.RoundedBox(g, bar, 2, Theme.SurfacePressed, Color.Empty);
+                if (known || loading) Draw.Box(g, bar, 2, Theme.SurfacePressed, Color.Empty);
                 if (known)
                 {
                     card.BarBounds = bar;
@@ -614,12 +614,12 @@ namespace PoroTool
             {
                 if (loading)
                 {
-                    Draw.RoundedBox(g, new Rectangle(Pad + 4, y + 4, crest - 8, crest - 8), crest / 2, Theme.SurfaceHover, Color.Empty);
+                    Draw.Box(g, new Rectangle(Pad + 4, y + 4, crest - 8, crest - 8), crest / 2, Theme.SurfaceHover, Color.Empty);
                     Skeleton(g, x, y + 3, room * 4 / 5, 10);
                     Skeleton(g, x, y + 3 + line, room / 2, 10);
                     return;
                 }
-                Draw.RoundedBox(g, new Rectangle(Pad + 4, y + 4, crest - 8, crest - 8), crest / 2, Color.Transparent, Theme.Hairline);
+                Draw.Box(g, new Rectangle(Pad + 4, y + 4, crest - 8, crest - 8), crest / 2, Color.Transparent, Theme.Hairline);
                 Draw.Text(g, "-", Theme.CardStrongFont, new Rectangle(Pad, y, crest, crest), Theme.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 Say(g, card.Data.Anonymous ? "No name, no rank" : "Rank unknown", Theme.CardFont, x, y + height / 2 - 8, room, 16, Theme.TextMuted);
                 return;
@@ -627,7 +627,7 @@ namespace PoroTool
 
             var image = Icon(card, GameAssets.RankCrest(tier), crest, trim: true);
             if (image != null) g.DrawImage(image, Pad, y + (height - crest) / 2, crest, crest);
-            else Draw.RoundedBox(g, new Rectangle(Pad + 4, y + 4, crest - 8, crest - 8), crest / 2, Theme.SurfaceHover, Color.Empty);
+            else Draw.Box(g, new Rectangle(Pad + 4, y + 4, crest - 8, crest - 8), crest / 2, Theme.SurfaceHover, Color.Empty);
 
             bool ranked = tier != "UNRANKED";
             string lp = profile.LeaguePoints + " LP";
@@ -670,7 +670,7 @@ namespace PoroTool
             int x = Pad + 46, room = width - 46;
             if (slot.ChampionId <= 0)
             {
-                Draw.RoundedBox(g, new Rectangle(Pad, y, 38, 38), 5, Theme.SurfaceAlt, Theme.Hairline);
+                Draw.Box(g, new Rectangle(Pad, y, 38, 38), 5, Theme.SurfaceAlt, Theme.Hairline);
                 Say(g, "No pick yet", Theme.CardFont, x, y, room, 38, Theme.TextMuted);
                 return;
             }
@@ -772,7 +772,7 @@ namespace PoroTool
             for (int i = 0; i < games.Count; i++)
             {
                 var box = new Rectangle(Pad + i * step, y, step - 2, 18);
-                Draw.RoundedBox(g, box, 4, games[i].Win ? Theme.WinTint : Theme.LossTint, Color.Empty);
+                Draw.Box(g, box, 4, games[i].Win ? Theme.WinTint : Theme.LossTint, Color.Empty);
                 Draw.Text(g, games[i].Win ? "W" : "L", Theme.CardStrongFont, box, games[i].Win ? Theme.Success : Theme.Error,
                           TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
@@ -797,7 +797,7 @@ namespace PoroTool
             {
                 var game = games[i];
                 var tint = game.Win ? Theme.WinTint : Theme.LossTint;
-                Draw.RoundedBox(g, new Rectangle(Pad, y, width, height), 4, tint, Color.Empty);
+                Draw.Box(g, new Rectangle(Pad, y, width, height), 4, tint, Color.Empty);
                 Tile(g, Icon(card, GameAssets.ChampionIcon(game.ChampionId), height), Pad, y, height, tint);
                 int x = Pad + height + 5, right = Pad + width - 5;
                 Say(g, game.Win ? "W" : "L", Theme.CardStrongFont, x, y, 13, height, game.Win ? Theme.Success : Theme.Error);
@@ -843,7 +843,7 @@ namespace PoroTool
                 }
                 var color = tag.Kind > 0 ? Theme.Success : tag.Kind < 0 ? Theme.Error : Theme.Warning;
                 var box = new Rectangle(x, y, chip, 18);
-                Draw.RoundedBox(g, box, 4, color, Color.Empty);
+                Draw.Box(g, box, 4, color, Color.Empty);
                 Draw.Text(g, tag.Text, Theme.CardStrongFont, new Rectangle(x + 4, y, chip - 8, 18), Theme.Sidebar, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 x += chip + 4;
             }
@@ -857,7 +857,7 @@ namespace PoroTool
             int width = size.Width - Pad * 2, y = 9, x = Pad + 50, room = width - 50;
             if (slot.ChampionId <= 0)
             {
-                Draw.RoundedBox(g, new Rectangle(Pad, y, 42, 42), 5, Theme.SurfaceAlt, Theme.Hairline);
+                Draw.Box(g, new Rectangle(Pad, y, 42, 42), 5, Theme.SurfaceAlt, Theme.Hairline);
                 Say(g, "No pick yet", Theme.CardFont, x, y, room, 42, Theme.TextMuted);
                 return;
             }
@@ -967,17 +967,17 @@ namespace PoroTool
             if (!card.BarBounds.IsEmpty && card.Bar.Value > 0)
             {
                 int width = (int)Math.Round(card.BarBounds.Width * card.Bar.Value);
-                Draw.RoundedBox(g, new Rectangle(at.X + card.BarBounds.X, at.Y + card.BarBounds.Y, Math.Max(3, width), card.BarBounds.Height), 2,
+                Draw.Box(g, new Rectangle(at.X + card.BarBounds.X, at.Y + card.BarBounds.Y, Math.Max(3, width), card.BarBounds.Height), 2,
                                 card.WinRate >= 50 ? Theme.Success : Theme.Error, Color.Empty);
             }
             double hover = card.Hover.Value;
             if (hover > 0)
-                Draw.RoundedBox(g, at, Theme.Radius, Color.FromArgb((int)(hover * 13), Color.White),
+                Draw.Box(g, at, Theme.Cut, Color.FromArgb((int)(hover * 13), Color.White),
                                 Color.FromArgb((int)(hover * 255), Theme.Mix(Theme.Hairline, Theme.TextMuted, 0.35)));
             if (card != focusCard || !Focused || !ShowFocusCues) return;
             // Two lines thick, so it can't be taken for the border of your own card.
-            Draw.RoundedBox(g, at, Theme.Radius, Color.Transparent, Theme.Pink);
-            Draw.RoundedBox(g, Rectangle.Inflate(at, -1, -1), Theme.Radius - 1, Color.Transparent, Theme.Pink);
+            Draw.Box(g, at, Theme.Cut, Color.Transparent, Theme.Pink);
+            Draw.Box(g, Rectangle.Inflate(at, -1, -1), Theme.Cut - 1, Color.Transparent, Theme.Pink);
         }
 
         private void PaintHeaders(Graphics g, Rectangle clip)
@@ -1054,12 +1054,12 @@ namespace PoroTool
             if (area.IsEmpty) return;
             var line = Theme.Mix(Theme.Canvas, Theme.Surface, 0.75);
             for (int x = area.X; x < area.Right; x += columnWidth + Gap)
-                Draw.RoundedBox(g, new Rectangle(x, area.Y, columnWidth, area.Height), Theme.Radius, Theme.Mix(Theme.Canvas, Theme.Surface, 0.18), line);
+                Draw.Box(g, new Rectangle(x, area.Y, columnWidth, area.Height), Theme.Cut, Theme.Mix(Theme.Canvas, Theme.Surface, 0.18), line);
             if (area.Width < 240) return;
 
             int width = Math.Min(area.Width, Draw.TextWidth(Hint, Theme.RowFont) + 32);
             var plate = new Rectangle(area.X + (area.Width - width) / 2, area.Y + area.Height / 2 - 18, width, 36);
-            Draw.RoundedBox(g, plate, 18, Theme.Canvas, line);
+            Draw.Box(g, plate, 18, Theme.Canvas, line);
             Draw.Text(g, Hint, Theme.RowFont, Rectangle.Inflate(plate, -12, 0), Theme.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 
@@ -1078,7 +1078,7 @@ namespace PoroTool
         {
             using (var brush = new SolidBrush(Theme.Canvas)) g.FillRectangle(brush, bounds);
             var box = new Rectangle(left ? bounds.X : bounds.X + 6, bounds.Y, bounds.Width - 6, bounds.Height);
-            Draw.RoundedBox(g, box, Theme.Radius, hot && strength > 0.5 ? Theme.SurfaceHover : Theme.Mix(Theme.Canvas, Theme.SurfaceAlt, strength), Color.Empty);
+            Draw.Box(g, box, Theme.Cut, hot && strength > 0.5 ? Theme.SurfaceHover : Theme.Mix(Theme.Canvas, Theme.SurfaceAlt, strength), Color.Empty);
             Draw.Chevron(g, box, left, Theme.Mix(Theme.Hairline, Theme.TextPrimary, strength));
         }
 

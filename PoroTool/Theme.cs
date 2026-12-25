@@ -7,34 +7,34 @@ namespace PoroTool
 {
     /// <summary>
     /// The app's dark palette, type scale and the styling applied to controls.
-    /// Slate blues in the spirit of an in-client overlay, with the poro's pink
-    /// tongue as the accent. Every colour a view uses comes from here - no raw
+    /// Graphite like the ink the poro is drawn with, warm white like its fur,
+    /// and the pink of its tongue as the one accent. Every colour a view uses comes from here - no raw
     /// hex values in the views - so text keeps at least 4.5:1 contrast on the
     /// surface it sits on.
     /// </summary>
     static class Theme
     {
         // Surfaces, darkest to lightest.
-        public static readonly Color Sidebar = ColorTranslator.FromHtml("#171926");        // header and status bar
-        public static readonly Color Canvas = ColorTranslator.FromHtml("#1E2131");         // behind the cards
-        public static readonly Color Surface = ColorTranslator.FromHtml("#2A2E43");        // cards, inputs
-        public static readonly Color SurfaceAlt = ColorTranslator.FromHtml("#242839");     // a block inside a card
-        public static readonly Color SurfaceHover = ColorTranslator.FromHtml("#343A54");
-        public static readonly Color SurfacePressed = ColorTranslator.FromHtml("#3F4666");
-        public static readonly Color Hairline = ColorTranslator.FromHtml("#3D4360");
+        public static readonly Color Sidebar = ColorTranslator.FromHtml("#0F1116");        // header and status bar
+        public static readonly Color Canvas = ColorTranslator.FromHtml("#15171E");         // behind the cards
+        public static readonly Color Surface = ColorTranslator.FromHtml("#1E212A");        // cards, inputs
+        public static readonly Color SurfaceAlt = ColorTranslator.FromHtml("#191B23");     // a block inside a card
+        public static readonly Color SurfaceHover = ColorTranslator.FromHtml("#2A2E3A");
+        public static readonly Color SurfacePressed = ColorTranslator.FromHtml("#363B4A");
+        public static readonly Color Hairline = ColorTranslator.FromHtml("#343947");
 
-        public static readonly Color TextPrimary = ColorTranslator.FromHtml("#E8EBF7");
-        public static readonly Color TextMuted = ColorTranslator.FromHtml("#A3ADCB");
+        public static readonly Color TextPrimary = ColorTranslator.FromHtml("#EFEDE8");
+        public static readonly Color TextMuted = ColorTranslator.FromHtml("#A0A5B4");
 
-        public static readonly Color Pink = ColorTranslator.FromHtml("#F48FB8");           // accent: active tab, primary action, focus
-        public static readonly Color OnPink = ColorTranslator.FromHtml("#2A1220");         // text on a pink fill
-        public static readonly Color Success = ColorTranslator.FromHtml("#74D69A");        // wins, good
-        public static readonly Color Error = ColorTranslator.FromHtml("#FF8A80");          // losses, bad
-        public static readonly Color Warning = ColorTranslator.FromHtml("#F0C368");        // tags, LP
-        public static readonly Color Info = ColorTranslator.FromHtml("#8FB4FF");
+        public static readonly Color Pink = ColorTranslator.FromHtml("#F26D9E");           // accent: active tab, primary action, focus
+        public static readonly Color OnPink = ColorTranslator.FromHtml("#230813");         // text on a pink fill
+        public static readonly Color Success = ColorTranslator.FromHtml("#6CD49A");        // wins, good
+        public static readonly Color Error = ColorTranslator.FromHtml("#FF7F78");          // losses, bad
+        public static readonly Color Warning = ColorTranslator.FromHtml("#EBC06A");        // tags, LP
+        public static readonly Color Info = ColorTranslator.FromHtml("#86B0FF");
         // Row tints behind a won / lost game (dark enough for TextPrimary on top).
-        public static readonly Color WinTint = ColorTranslator.FromHtml("#24403A");
-        public static readonly Color LossTint = ColorTranslator.FromHtml("#472E3A");
+        public static readonly Color WinTint = ColorTranslator.FromHtml("#1B3A33");
+        public static readonly Color LossTint = ColorTranslator.FromHtml("#43242E");
 
         // Official brand colors for the social link buttons.
         public static readonly Color DiscordBrand = ColorTranslator.FromHtml("#5865F2");
@@ -47,7 +47,8 @@ namespace PoroTool
         public const int Space2 = 8;
         public const int Space3 = 12;
         public const int Space4 = 16;
-        public const int Radius = 6;
+        /// <summary>How much is cut off the top left and bottom right corner of boxes.</summary>
+        public const int Cut = 7;
 
         // Motion: durations in ms. Leaving is quicker than arriving.
         public const int MotionFast = 120;     // hover, press
@@ -55,18 +56,31 @@ namespace PoroTool
         public const int MotionEnter = 280;    // cards arriving
         public const int MotionStagger = 45;   // delay between neighbouring cards
 
-        public static readonly Font ButtonFont = new Font("Segoe UI", 9.75f);
-        public static readonly Font PrimaryButtonFont = new Font("Segoe UI Semibold", 10f);
-        public static readonly Font TabFont = new Font("Segoe UI Semibold", 9.75f);
-        public static readonly Font TitleFont = new Font("Segoe UI Semibold", 12f);
-        public static readonly Font SectionFont = new Font("Segoe UI Semibold", 8.25f);
-        public static readonly Font StatusFont = new Font("Segoe UI", 9f);
-        public static readonly Font RowFont = new Font("Segoe UI", 9.75f);
-        public static readonly Font RowHeaderFont = new Font("Segoe UI Semibold", 9.75f);
-        public static readonly Font CardNameFont = new Font("Segoe UI Semibold", 10f);
-        public static readonly Font CardFont = new Font("Segoe UI", 8.75f);
-        public static readonly Font CardStrongFont = new Font("Segoe UI Semibold", 8.75f);
+        // Bahnschrift, the road-sign face every Windows 10 and 11 brings along: technical, narrow, easy to read small.
+        private const string Regular = "Bahnschrift", Strong = "Bahnschrift SemiBold";
+        private const string Narrow = "Bahnschrift SemiCondensed", NarrowStrong = "Bahnschrift SemiBold SemiConden";
+
+        public static readonly Font ButtonFont = Type(Regular, 10f);
+        public static readonly Font PrimaryButtonFont = Type(Strong, 10.25f);
+        public static readonly Font TabFont = Type(NarrowStrong, 10f);
+        public static readonly Font TitleFont = Type(Strong, 13f);
+        public static readonly Font SectionFont = Type(NarrowStrong, 9f);
+        public static readonly Font StatusFont = Type(Regular, 9.25f);
+        public static readonly Font RowFont = Type(Regular, 10f);
+        public static readonly Font RowHeaderFont = Type(Strong, 10.25f);
+        public static readonly Font CardNameFont = Type(Strong, 10.5f);
+        public static readonly Font CardFont = Type(Narrow, 9.5f);
+        public static readonly Font CardStrongFont = Type(NarrowStrong, 9.5f);
         public static readonly Font MonoFont = new Font("Consolas", 9.75f);
+
+        /// <summary>The font, or its nearest Segoe UI relative where Windows doesn't have it.</summary>
+        private static Font Type(string family, float size)
+        {
+            var font = new Font(family, size);
+            if (font.Name == family) return font;   // GDI+ quietly hands out another font for a missing one
+            font.Dispose();
+            return new Font(family.Contains("SemiBold") ? "Segoe UI Semibold" : "Segoe UI", size - 0.5f);
+        }
 
         /// <summary>The colour a rank tier ("GOLD", "Emerald", ...) is written in.</summary>
         public static Color TierColor(string tier)
@@ -292,6 +306,20 @@ namespace PoroTool
             checkBox.FlatAppearance.BorderColor = Hairline;
             checkBox.AutoSize = true;
             checkBox.Cursor = Cursors.Hand;
+            if (!(checkBox is ToggleSwitch)) checkBox.Paint += PaintCheckMark;
+        }
+
+        /// <summary>A plain CheckBox draws its box white; this goes over it.</summary>
+        private static void PaintCheckMark(object sender, PaintEventArgs e)
+        {
+            var checkBox = (CheckBox)sender;
+            var box = new Rectangle(0, (checkBox.Height - 13) / 2, 13, 13);
+            using (var fill = new SolidBrush(checkBox.Checked ? Pink : SurfacePressed)) e.Graphics.FillRectangle(fill, box);
+            using (var border = new Pen(checkBox.Focused ? TextPrimary : checkBox.Checked ? Pink : TextMuted)) e.Graphics.DrawRectangle(border, box.X, box.Y, box.Width - 1, box.Height - 1);
+            if (!checkBox.Checked) return;
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var pen = new Pen(OnPink, 2f))
+                e.Graphics.DrawLines(pen, new[] { new PointF(box.X + 3, box.Y + 6.5f), new PointF(box.X + 5.5f, box.Y + 9), new PointF(box.X + 10, box.Y + 3.5f) });
         }
 
         public static void StyleListBox(ListBox listBox)

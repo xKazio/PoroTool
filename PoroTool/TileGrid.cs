@@ -253,7 +253,7 @@ namespace PoroTool
 
             var thumb = ThumbBounds;
             if (thumb.IsEmpty || !e.ClipRectangle.IntersectsWith(thumb)) return;
-            Draw.RoundedBox(g, thumb, BarWidth / 2, Theme.Mix(Theme.Hairline, Theme.TextMuted, dragGrip >= 0 ? 1 : barGlow.Value * 0.7), Color.Empty);
+            Draw.Box(g, thumb, BarWidth / 2, Theme.Mix(Theme.Hairline, Theme.TextMuted, dragGrip >= 0 ? 1 : barGlow.Value * 0.7), Color.Empty);
         }
 
         private void PaintCells(Graphics g, Rectangle clip)
@@ -288,7 +288,7 @@ namespace PoroTool
                     g.CompositingMode = mode;
                 }
                 PaintOver(g, i, bounds);
-                if (i == focus && showFocus && Focused) Draw.RoundedBox(g, bounds, Theme.Radius, Color.Transparent, Theme.Pink);
+                if (i == focus && showFocus && Focused) Draw.Box(g, bounds, Theme.Cut, Color.Transparent, Theme.Pink);
             }
             if (HeaderHeight > 0) g.ResetClip();
             if (faces.Count > (last - first) * 4 + 40) DropFarFaces(first, last);
@@ -504,7 +504,7 @@ namespace PoroTool
 
         protected static void PaintCheck(Graphics g, Rectangle box, double on, double glow)
         {
-            Draw.RoundedBox(g, box, 4, Theme.Mix(Theme.Canvas, Theme.Pink, on), Theme.Mix(Theme.Mix(Theme.TextMuted, Theme.TextPrimary, glow), Theme.Pink, on));
+            Draw.Box(g, box, 4, Theme.Mix(Theme.Canvas, Theme.Pink, on), Theme.Mix(Theme.Mix(Theme.TextMuted, Theme.TextPrimary, glow), Theme.Pink, on));
             if (on <= 0.05) return;
             var old = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -524,7 +524,7 @@ namespace PoroTool
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBilinear;
                 using (var brush = new TextureBrush(image, WrapMode.TileFlipXY))
-                using (var path = Draw.RoundedPath(new RectangleF(box.X, box.Y, box.Width, box.Height), radius))
+                using (var path = Draw.CutPath(new RectangleF(box.X, box.Y, box.Width, box.Height), radius))
                 {
                     float scale = (float)(1 / (1 - crop * 2)), cut = (float)crop * scale;
                     brush.TranslateTransform(box.X - box.Width * cut, box.Y - box.Height * cut);
@@ -614,11 +614,11 @@ namespace PoroTool
         protected override void PaintCell(Graphics g, int index, Rectangle bounds, double glow)
         {
             var tile = tiles[index];
-            Draw.RoundedBox(g, bounds, Theme.Radius + 2, Theme.Mix(Theme.Surface, Theme.SurfaceHover, glow),
+            Draw.Box(g, bounds, Theme.Cut + 2, Theme.Mix(Theme.Surface, Theme.SurfaceHover, glow),
                             glow > 0 ? Theme.Mix(Theme.Surface, Theme.Pink, glow) : Color.Empty);
             var picture = PictureBounds(bounds);
-            if (tile.Image != null) PaintPicture(g, tile.Image, picture, Theme.Radius, pictureRatio == 1 ? IconCrop : 0);
-            else Draw.RoundedBox(g, picture, Theme.Radius, Theme.SurfaceAlt, Color.Empty);
+            if (tile.Image != null) PaintPicture(g, tile.Image, picture, Theme.Cut, pictureRatio == 1 ? IconCrop : 0);
+            else Draw.Box(g, picture, Theme.Cut, Theme.SurfaceAlt, Color.Empty);
             Draw.Text(g, tile.Caption, Theme.CardFont, new Rectangle(bounds.X + 6, picture.Bottom, bounds.Width - 12, CaptionHeight),
                       Theme.TextPrimary, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
@@ -627,7 +627,7 @@ namespace PoroTool
         {
             var tile = tiles[index];
             if (tile.Image != null && tile.Cover > 0)
-                Draw.RoundedBox(g, PictureBounds(bounds), Theme.Radius, Color.FromArgb((int)(tile.Cover * 255), Theme.SurfaceAlt), Color.Empty);
+                Draw.Box(g, PictureBounds(bounds), Theme.Cut, Color.FromArgb((int)(tile.Cover * 255), Theme.SurfaceAlt), Color.Empty);
         }
 
         protected override string TextOf(int index) => tiles[index].Caption;
@@ -754,7 +754,7 @@ namespace PoroTool
         {
             var strip = new Rectangle(0, 0, CellsWidth, HeaderHeight - 4);
             using (var back = new SolidBrush(BackColor)) g.FillRectangle(back, bounds);
-            Draw.RoundedBox(g, strip, Theme.Radius, Theme.Surface, Color.Empty);
+            Draw.Box(g, strip, Theme.Cut, Theme.Surface, Color.Empty);
             for (int i = 0; i < columns.Count; i++)
             {
                 var cell = ColumnBounds(i, strip);
@@ -779,7 +779,7 @@ namespace PoroTool
         {
             var row = rows[index];
             var fill = Theme.Mix(Theme.Mix(Theme.SurfaceAlt, Theme.Surface, glow), Theme.Pink, row.Tick * 0.12);
-            Draw.RoundedBox(g, bounds, Theme.Radius, fill, SingleChoice && row.Tick > 0 ? Theme.Mix(fill, Theme.Pink, row.Tick) : Color.Empty);
+            Draw.Box(g, bounds, Theme.Cut, fill, SingleChoice && row.Tick > 0 ? Theme.Mix(fill, Theme.Pink, row.Tick) : Color.Empty);
             if (CheckBoxes) PaintCheck(g, new Rectangle(bounds.X + 10, bounds.Y + (bounds.Height - CheckSize) / 2, CheckSize, CheckSize), row.Tick, glow);
 
             for (int i = 0; i < columns.Count; i++)
@@ -791,7 +791,7 @@ namespace PoroTool
                     var icon = icons.Get(row.IconUrl, IconSize, IconSize);
                     row.IconMissing = icon == null;
                     if (icon != null) PaintPicture(g, icon, box, 4, IconCrop);
-                    else Draw.RoundedBox(g, box, 4, Theme.Surface, Color.Empty);
+                    else Draw.Box(g, box, 4, Theme.Surface, Color.Empty);
                     cell = Rectangle.FromLTRB(box.Right + 10, cell.Top, cell.Right, cell.Bottom);
                 }
                 Draw.Text(g, row.Cells[i], i == 0 ? Theme.RowHeaderFont : Theme.RowFont, cell,
@@ -963,7 +963,7 @@ namespace PoroTool
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.Clear(Parent?.BackColor ?? Theme.Canvas);
-            Draw.RoundedBox(e.Graphics, ClientRectangle, Theme.Radius, Theme.Surface, Theme.Mix(Theme.Hairline, Theme.Pink, focused.Value));
+            Draw.Box(e.Graphics, ClientRectangle, Theme.Cut, Theme.Surface, Theme.Mix(Theme.Hairline, Theme.Pink, focused.Value));
         }
 
         /// <summary>The system's own hint text is too dark for this background, so it is drawn here.</summary>

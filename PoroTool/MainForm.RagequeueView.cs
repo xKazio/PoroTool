@@ -1098,7 +1098,7 @@ namespace PoroTool
             protected override void OnPaint(PaintEventArgs e)
             {
                 e.Graphics.Clear(Theme.Surface);
-                if (boxed) Draw.RoundedBox(e.Graphics, ClientRectangle, Theme.Radius, Theme.SurfaceAlt, Color.Empty);
+                if (boxed) Draw.Box(e.Graphics, ClientRectangle, Theme.Cut, Theme.SurfaceAlt, Color.Empty);
                 TextRenderer.DrawText(e.Graphics, Text, Font,
                     new Rectangle(inset.Left, inset.Top, Width - inset.Horizontal, Height - inset.Vertical + 1), Theme.TextMuted, Flags);
             }
