@@ -206,7 +206,6 @@ namespace PoroTool
     abstract class BuildSurface : Control
     {
         // Moving the mouse over the champion grid changes the champion many times a second.
-        private const int HoverPauseMs = 150;
         // Answers from memory come at once; only a real wait shows placeholders.
         private const int PlaceholderAfterMs = 130;
         private const int IconWaitMs = 700;
@@ -222,14 +221,12 @@ namespace PoroTool
         }
 
         private readonly Func<ChampionBuild, ExportParts, Task> export;
-        private readonly Timer hoverPause = new Timer { Interval = HoverPauseMs };
         private readonly DarkToolTip toolTip = new DarkToolTip();
         private BuildPainter painter;
 
         private (long ChampionId, string Position) asked;   // as passed to ShowChampion last
         private (long ChampionId, string Position) target;  // what is shown or being loaded
         private int request;                                // answers to anything but the newest one are dropped
-        private bool settling;                              // a newer champion waits for the hover pause
         private bool exporting;
         private BuildScene scene;
 
@@ -252,7 +249,6 @@ namespace PoroTool
             SetStyle(ControlStyles.Selectable | ControlStyles.OptimizedDoubleBuffer, false);
             BackColor = Theme.Surface;
             painter = new BuildPainter(this, OnIconsLoaded);
-            hoverPause.Tick += (s, e) => { hoverPause.Stop(); Load(asked.ChampionId, asked.Position, 0); };
 
             ExportAll = MakeExportButton("Export to LoL", ExportParts.All, 10, "Writes the runes, the items and (in champ select) the spells into League");
             ExportRunes = MakeExportButton("Runes", ExportParts.Runes, 11, "Writes the runes into your selected rune page");
@@ -281,8 +277,7 @@ namespace PoroTool
                 Present(new BuildScene(), 0);
                 return;
             }
-            settling = true;
-            hoverPause.Start();
+            Load(championId, asked.Position, 0);
         }
 
         private bool Ask(long championId, string position)
@@ -292,8 +287,6 @@ namespace PoroTool
             if (wanted == asked) return false;
             asked = wanted;
             request++;
-            hoverPause.Stop();
-            settling = false;
             return true;
         }
 
@@ -307,15 +300,13 @@ namespace PoroTool
 
         protected void ShowRole(string position, int step)
         {
-            if (settling || target.ChampionId <= 0 || position == target.Position) return;
+            if (target.ChampionId <= 0 || position == target.Position) return;
             Load(target.ChampionId, position, step);
         }
 
         private async void Load(long championId, string position, int step)
         {
             int mine = ++request;
-            settling = false;
-            hoverPause.Stop();
             bool sameChampion = championId == scene.ChampionId && scene.Phase == BuildPhase.Ready;
             target = (championId, position);
 
@@ -581,9 +572,8 @@ namespace PoroTool
 
         private async void Export(ExportButton button, ExportParts parts)
         {
-            // While the next champion is still settling, the build on screen isn't the one meant.
             var build = scene.Build;
-            if (exporting || settling || build == null) return;
+            if (exporting || build == null) return;
 
             bool hadFocus = button.Focused, ok;
             exporting = true;
@@ -635,7 +625,6 @@ namespace PoroTool
             if (disposing)
             {
                 request++;
-                hoverPause.Dispose();
                 toolTip.Dispose();
                 move?.Cancel();
                 shown?.Dispose();

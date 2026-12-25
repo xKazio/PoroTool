@@ -510,6 +510,7 @@ namespace PoroTool
             // room for it comes first, so the cards are drawn in their final width.
             var me = snapshot.Allies.Find(c => c.Slot.IsLocalPlayer && c.HasPick)?.Slot;
             bool picked = me != null && me.ChampionLocked;
+            if (me != null && !picked) FetchBuildAhead(me.ChampionId, me.Position);
             if (liveLayout.ShowsBuild != picked)
             {
                 liveLayout.ShowsBuild = picked;
@@ -517,6 +518,19 @@ namespace PoroTool
             }
             liveBuildPanel.ShowChampion(picked ? me.ChampionId : 0, picked ? me.Position : "");
             liveBoard.ShowSnapshot(snapshot);
+        }
+
+        private (long ChampionId, string Position) fetchedAhead;
+
+        /// <summary>Gets the build of the champion you hover, so it is there the moment you lock in.</summary>
+        private async void FetchBuildAhead(long championId, string position)
+        {
+            if (fetchedAhead == (championId, position)) return;
+            fetchedAhead = (championId, position);
+            await Task.Delay(400);                                       // clicking through champions fetches none of them
+            if (fetchedAhead != (championId, position)) return;
+            try { await Task.Run(() => UggBuilds.GetAsync(championId, position)); }
+            catch (Exception ex) { Log.Write("live: build not fetched ahead: " + ex.Message); }   // the panel tries again and says so
         }
 
         private void UpdateLiveUi()
