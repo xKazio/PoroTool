@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -76,9 +77,19 @@ namespace PoroTool
                     return;
                 }
 
+                // The client also lists copies of champions made for special modes
+                // ("Jade_Annie", 60001), bought together with the original.
+                var ids = new HashSet<long>(champions.OfType<JsonObject>().Select(c => LongOf(c, "id")));
+                bool IsCopy(JsonObject champion)
+                {
+                    long original = LongOf(champion, "relatedPrimeItemId");
+                    return original > 0 && original != LongOf(champion, "id") && ids.Contains(original);
+                }
+
                 var rows = new List<PurchaseRow>();
                 foreach (JsonObject champion in champions)
                 {
+                    if (IsCopy(champion)) continue;
                     champion.TryGetValue("ownership", out var ownershipValue);
                     if (!(ownershipValue is JsonObject ownership)) continue;
                     ownership.TryGetValue("owned", out var owned);
