@@ -77,6 +77,10 @@ dotnet build PoroTool.sln
 
 The output lands in `PoroTool/bin/Debug/net48/`.
 
+## License
+
+Poro Tool is free to use, also while streaming or making videos. The code is here so you can see what the app does, not to be re-released: please don't re-upload it, publish copies or modified versions of it, or sell it without asking first. The full terms are in [LICENSE](LICENSE) (PolyForm Strict 1.0.0); parts made by others are listed in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).
+
 ## Legal
 
 Poro Tool isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing League of Legends. League of Legends and Riot Games are trademarks or registered trademarks of Riot Games, Inc. League of Legends © Riot Games, Inc.
