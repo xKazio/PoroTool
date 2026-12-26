@@ -76,6 +76,7 @@ namespace PoroTool
         private sealed class ChampSelect
         {
             public string Id = "";
+            public long GameId;             // 0 when the client doesn't say
             public long LocalCell;
             public List<Cell> Allies = new List<Cell>(), Enemies = new List<Cell>();
             public DateTime SeenUtc;
@@ -123,6 +124,7 @@ namespace PoroTool
         private List<PlayerSlot> lobby;
         private HashSet<string> lobbyIds = new HashSet<string>();                                   // puuids, also after the lobby is over
         private List<PlayerSlot> teamOne, teamTwo;
+        private List<PlayerSlot> hiddenInGame = new List<PlayerSlot>();                             // in the game, but left out of its teams
         private bool arena;
 
         private bool watched;
@@ -240,6 +242,7 @@ namespace PoroTool
 
                 lobby = null;
                 teamOne = teamTwo = null;
+                hiddenInGame = new List<PlayerSlot>();
                 if (next != LiveStage.Offline && next != LiveStage.Idle) RetryRegion();
                 // The app can run for days: a new patch brings new numbers. (UggBuilds keeps them for a few hours.)
                 if (next == LiveStage.ChampSelect) metas.Clear();
@@ -297,7 +300,13 @@ namespace PoroTool
         /// <summary>Who is in the champ-select chat room; its order says nothing about the pick order.</summary>
         public void SetChampSelectPlayers(List<Person> people)
         {
-            lock (sync) chat = people;
+            lock (sync)
+            {
+                // Nobody leaves a champ select without ending it, but the room
+                // empties when the game starts, where these names are still needed.
+                if (stage == LiveStage.Game) return;
+                chat = chat == null ? people : chat.Concat(people.Where(p => !chat.Any(c => c.Id == p.Id))).ToList();
+            }
             Publish();
         }
 
@@ -336,6 +345,7 @@ namespace PoroTool
             var select = new ChampSelect
             {
                 Id = json.Text("id") + ":" + json.Number("gameId"),
+                GameId = json.Number("gameId"),
                 LocalCell = json.Number("localPlayerCellId"),
                 SeenUtc = DateTime.UtcNow
             };
@@ -478,9 +488,11 @@ namespace PoroTool
 
         private async Task LoadGameAsync(int number, CancellationToken token)
         {
+            string shown = null;
             try
             {
-                // The teams are filled in while the game is being created.
+                // The teams are filled in while the game is being created, so
+                // they are read until both are there and nothing changes any more.
                 for (int attempt = 0; attempt < 40; attempt++)
                 {
                     try
@@ -489,19 +501,36 @@ namespace PoroTool
                         var data = game.Object("gameData");
                         var one = ReadTeam(data.Array("teamOne"));
                         var two = ReadTeam(data.Array("teamTwo"));
-                        if (one.Count + two.Count > 0)
+                        var hidden = ReadHidden(data.Array("playerChampionSelections"), one.Concat(two).ToList());
+
+                        // The client keeps the last game around until it has the new one.
+                        long expected, id = data.Number("gameId");
+                        lock (sync) expected = session?.GameId ?? 0;
+                        bool lastGame = attempt < 10 && expected > 0 && id > 0 && id != expected;
+
+                        if (one.Count + two.Count > 0 && !lastGame)
                         {
-                            await NameAsync(one.Concat(two).ToList()).ConfigureAwait(false);
-                            lock (sync)
+                            string now = string.Join(",", one.Select(s => s.Puuid + s.ChampionId)) + "|" + string.Join(",", two.Select(s => s.Puuid + s.ChampionId)) + "|" + hidden.Count;
+                            if (now == shown)
                             {
-                                if (number != stageNumber) return;
-                                teamOne = one;
-                                teamTwo = two;
-                                arena = (data.Object("queue").Text("gameMode") + game.Object("map").Text("gameMode")).Contains("CHERRY");
+                                if (one.Count > 0 && two.Count > 0) return;
                             }
-                            if (arena) LogArena(data, one.Count, two.Count);
-                            Publish();
-                            return;
+                            else
+                            {
+                                await NameAsync(one.Concat(two).ToList()).ConfigureAwait(false);
+                                lock (sync)
+                                {
+                                    if (number != stageNumber) return;
+                                    teamOne = one;
+                                    teamTwo = two;
+                                    hiddenInGame = hidden;
+                                    arena = (data.Object("queue").Text("gameMode") + game.Object("map").Text("gameMode")).Contains("CHERRY");
+                                }
+                                shown = now;
+                                if (arena) LogArena(data, one.Count, two.Count);
+                                if (hidden.Count > 0) Log.Write("live: " + hidden.Count + " in streamer mode, left out of teams of " + one.Count + " and " + two.Count);
+                                Publish();
+                            }
                         }
                     }
                     catch { }
@@ -530,9 +559,31 @@ namespace PoroTool
                 ChampionLocked = true,
                 Position = PositionName(p.Text("selectedPosition")),
             }).ToList();
-            bool byRole = slots.Select(s => s.Position).Where(p => p.Length > 0).Distinct().Count() == slots.Count;
-            return byRole ? slots.OrderBy(s => Array.IndexOf(RoleOrder, s.Position)).ToList() : slots;
+            return ByRole(slots);
         }
+
+        private static List<PlayerSlot> ByRole(List<PlayerSlot> slots)
+        {
+            bool known = slots.Select(s => s.Position).Where(p => p.Length > 0).Distinct().Count() == slots.Count;
+            return known ? slots.OrderBy(s => Array.IndexOf(RoleOrder, s.Position)).ToList() : slots;
+        }
+
+        /// <summary>
+        /// Players in streamer mode are missing from the teams; only their pick
+        /// is listed. They are never looked up by it: PlaceHidden compares the
+        /// puuid with the people who are known already, and drops it.
+        /// </summary>
+        private static List<PlayerSlot> ReadHidden(JsonArray selections, List<PlayerSlot> teams)
+        {
+            return (selections?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
+                .Select(s => new PlayerSlot { Puuid = AccountOf(s.Text("puuid")), ChampionId = s.Number("championId"), ChampionLocked = true })
+                // Only a bot goes by its champion: a player may have the same one.
+                .Where(s => s.ChampionId > 0 && !teams.Any(t => s.Puuid.Length > 0 ? t.Puuid == s.Puuid : t.ChampionId == s.ChampionId))
+                .ToList();
+        }
+
+        /// <summary>"" for a bot, also when the client fills in zeros or a word.</summary>
+        private static string AccountOf(string puuid) => puuid.Length >= 30 && puuid.Any(c => c != '0' && c != '-') ? puuid : "";
 
         private static string BotName(string name) => name.Length > 0 ? name : "Bot";
 
@@ -608,9 +659,12 @@ namespace PoroTool
             {
                 next.Id += ":teams";
                 // Decided each time: who you are can become known after the teams.
-                bool second = self.Puuid?.Length > 0 && teamTwo.Any(s => s.Puuid == self.Puuid);
-                AddGameTeam(next.Allies, second ? teamTwo : teamOne, false);
-                AddGameTeam(next.Enemies, second ? teamOne : teamTwo, true);
+                bool second = IsMyTeam(teamTwo, teamOne);
+                var mine = new List<PlayerSlot>(second ? teamTwo : teamOne);
+                var theirs = new List<PlayerSlot>(second ? teamOne : teamTwo);
+                if (hiddenInGame.Count > 0) PlaceHidden(ref mine, ref theirs);
+                AddGameTeam(next.Allies, mine, false);
+                AddGameTeam(next.Enemies, theirs, true);
                 if (arena) next.Mates = next.Allies.Concat(next.Enemies).Where(c => c.Slot.IsLocalPlayer || lobbyIds.Contains(c.Slot.Puuid)).ToList();
             }
             else if (session != null && (stage == LiveStage.ChampSelect || stage == LiveStage.Game))
@@ -629,13 +683,94 @@ namespace PoroTool
             return next;
         }
 
+        private bool IsMyTeam(List<PlayerSlot> team, List<PlayerSlot> other)
+        {
+            if (string.IsNullOrEmpty(self.Puuid) || other.Any(s => s.Puuid == self.Puuid)) return false;
+            if (team.Any(s => s.Puuid == self.Puuid)) return true;
+            // You are in streamer mode yourself: your team is the one from the champ select.
+            int Known(List<PlayerSlot> slots) => slots.Count(s => session != null && session.Allies.Any(c => c.Id != session.LocalCell && c.ChampionId == s.ChampionId) ||
+                                                                 chat != null && s.Puuid.Length > 0 && chat.Any(p => p.Puuid == s.Puuid));
+            int here = Known(team), there = Known(other);
+            if (here != there) return here > there;
+            // Nothing to compare with: it is the team someone is missing from.
+            return team.Count < other.Count && hiddenInGame.Any(s => s.Puuid == self.Puuid);
+        }
+
+        /// <summary>
+        /// Puts the players in streamer mode back into their teams. A teammate
+        /// gets the name the champ select showed; everyone else stays nameless.
+        /// </summary>
+        private void PlaceHidden(ref List<PlayerSlot> mine, ref List<PlayerSlot> theirs)
+        {
+            var allies = mine;
+            // More of this pick in the champ select than on the board: it is one of ours.
+            bool IsAlly(PlayerSlot slot) => session.Allies.Count(c => c.ChampionId == slot.ChampionId) > allies.Count(s => s.ChampionId == slot.ChampionId);
+
+            var nameless = new List<PlayerSlot>();
+            var others = new List<PlayerSlot>();
+            foreach (var hidden in hiddenInGame)
+            {
+                var person = hidden.Puuid.Length == 0 ? default
+                    : hidden.Puuid == self.Puuid ? self
+                    : chat?.Find(p => p.Puuid == hidden.Puuid) ?? default;
+                // The lobby of a custom game has the opponents in it, too.
+                if (string.IsNullOrEmpty(person.GameName) && lobbyIds.Contains(hidden.Puuid) && (session == null || IsAlly(hidden)))
+                    riotIds.TryGetValue(hidden.Puuid, out person);
+                if (!string.IsNullOrEmpty(person.GameName)) mine.Add(InGame(person, hidden.ChampionId));
+                else others.Add(hidden);
+            }
+
+            // Without a champ select only the sizes tell, and only when one team is short of all of them.
+            if (session == null && Math.Abs(mine.Count - theirs.Count) < others.Count) others.Clear();
+            bool shorter = mine.Count < theirs.Count;
+            foreach (var hidden in others)
+            {
+                var slot = InGame(default, hidden.ChampionId);
+                bool ally = session != null ? IsAlly(slot) : shorter;
+                if (!ally) slot.Position = "";      // the role is that of a teammate with the same pick
+                (ally ? mine : theirs).Add(slot);
+                if (ally) nameless.Add(slot);
+            }
+
+            if (nameless.Count == 1 && chat != null)
+            {
+                var left = chat.Where(p => p.Id != self.Id && !allies.Any(s => s.Puuid.Length > 0 && s.Puuid == p.Puuid ||
+                                                                              IdOf(s.GameName, s.TagLine) == IdOf(p.GameName, p.TagLine))).ToList();
+                if (left.Count == 1)    // nobody else is left
+                {
+                    nameless[0].GameName = left[0].GameName;
+                    nameless[0].TagLine = left[0].TagLine ?? "";
+                    nameless[0].Puuid = left[0].Puuid ?? "";
+                }
+            }
+
+            mine = WithRole(mine);
+            theirs = WithRole(theirs);
+        }
+
+        private PlayerSlot InGame(Person person, long champion) => new PlayerSlot
+        {
+            GameName = person.GameName ?? "", TagLine = person.TagLine ?? "", Puuid = person.Puuid ?? "",
+            ChampionId = champion, ChampionLocked = true,
+            Position = session?.Allies.Find(c => c.ChampionId == champion)?.Position ?? ""
+        };
+
+        /// <summary>The one player without a role has the one that is left.</summary>
+        private static List<PlayerSlot> WithRole(List<PlayerSlot> team)
+        {
+            var open = RoleOrder.Except(team.Select(s => s.Position)).ToList();
+            var without = team.Where(s => s.Position.Length == 0).ToList();
+            if (team.Count == RoleOrder.Length && open.Count == 1 && without.Count == 1) without[0].Position = open[0];
+            return ByRole(team);
+        }
+
         private void AddGameTeam(List<LiveCard> cards, List<PlayerSlot> team, bool enemy)
         {
             for (int i = 0; i < team.Count; i++)
             {
                 var slot = CopyOf(team[i], (enemy ? "enemy:" : "ally:") + i);
                 slot.Enemy = enemy;
-                cards.Add(new LiveCard { Slot = slot, HasPick = true, Anonymous = slot.Puuid.Length == 0 });
+                cards.Add(new LiveCard { Slot = slot, HasPick = true, Anonymous = slot.Puuid.Length == 0 && slot.TagLine.Length == 0 });
             }
         }
 

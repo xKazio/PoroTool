@@ -57,6 +57,7 @@ namespace PoroTool
         {
             public int Rank, Gap, Tags, Lines, LineHeight, ChampionLines;
             public bool Bar, Champion, Form, Extra, Compact;
+            public bool TagAsHeading;                      // the first tag stands where "Last games" would
         }
 
         private readonly List<CardView> cards = new List<CardView>();
@@ -220,7 +221,8 @@ namespace PoroTool
             }
 
             bool enemies = shown.Enemies.Count > 0;
-            bool named = shown.Enemies.Any(c => !c.Anonymous);
+            // The compact cards are for champion statistics, which only a champ select has.
+            bool named = shown.Stage == LiveStage.Game && !shown.Id.StartsWith("champ select") || shown.Enemies.Any(c => !c.Anonymous);
             int rows = Height - HeaderHeight;
             if (!enemies)
             {
@@ -259,6 +261,26 @@ namespace PoroTool
         }
 
         private static Plan PlanFor(int height, bool picks)
+        {
+            var plan = RoomyPlan(height, picks);
+            if (plan.Lines >= 5) return plan;
+            var tight = TightPlan(height);
+            return tight.Lines > plan.Lines ? tight : plan;
+        }
+
+        /// <summary>For two teams in a window of the usual size: a small crest leaves room for the games.</summary>
+        private static Plan TightPlan(int height)
+        {
+            var plan = new Plan { Rank = 34, Gap = 3, Champion = true, Form = true, TagAsHeading = true };
+            int rest = height - 8 - 32 - plan.Rank - plan.Gap - 39 - 26;
+            plan.Lines = Math.Min(5, rest / 17);
+            if (plan.Lines < 3) return new Plan();
+            if (rest - 10 >= plan.Lines * 17) { plan.Bar = true; rest -= 10; }
+            plan.LineHeight = Math.Min(20, rest / plan.Lines);
+            return plan;
+        }
+
+        private static Plan RoomyPlan(int height, bool picks)
         {
             // Sections join in order of importance as long as there is room.
             bool small = height < 190;
@@ -582,7 +604,7 @@ namespace PoroTool
             if (plan.Lines > 0)
             {
                 y += 7;
-                RenderForm(g, card, y, width, plan.Lines, false, loading);
+                RenderForm(g, card, y, width, plan.Lines, false, loading, plan.TagAsHeading);
                 y += 19;
                 RenderGames(g, card, y, width, plan, loading);
                 y += plan.Lines * plan.LineHeight;
@@ -749,7 +771,7 @@ namespace PoroTool
             }
         }
 
-        private static void RenderForm(Graphics g, CardView card, int y, int width, int count, bool boxes, bool loading)
+        private static void RenderForm(Graphics g, CardView card, int y, int width, int count, bool boxes, bool loading, bool tagAsHeading = false)
         {
             var games = card.Data.Profile?.Recent.Take(count).ToList() ?? new List<GameSummary>();
             if (games.Count == 0)
@@ -766,7 +788,15 @@ namespace PoroTool
             int height = boxes ? 18 : 16, right = Pad + width;
             Say(g, lost, Theme.CardStrongFont, right - lostWidth, y, lostWidth, height, Theme.Error);
             Say(g, won, Theme.CardStrongFont, right - lostWidth - 4 - wonWidth, y, wonWidth, height, Theme.Success);
-            if (!boxes) { Say(g, "Last games", Theme.CardFont, Pad, y, width - wonWidth - lostWidth - 8, 16, Theme.TextMuted); return; }
+            if (!boxes)
+            {
+                int room = width - wonWidth - lostWidth - 8;
+                var tags = tagAsHeading ? LiveTags.For(card.Data) : new List<LiveTags.Tag>();
+                int first = tags.FindIndex(t => Draw.TextWidth(t.Text, Theme.CardStrongFont) + 13 <= room);
+                if (first >= 0) RenderTag(g, tags[first], Pad, y - 1, room);
+                else Say(g, "Last games", Theme.CardFont, Pad, y, room, 16, Theme.TextMuted);
+                return;
+            }
 
             int step = Math.Min(20, (width - wonWidth - lostWidth - 8) / 5);
             for (int i = 0; i < games.Count; i++)
@@ -841,12 +871,17 @@ namespace PoroTool
                     x = Pad;
                     y += 22;
                 }
-                var color = tag.Kind > 0 ? Theme.Success : tag.Kind < 0 ? Theme.Error : Theme.Warning;
-                var box = new Rectangle(x, y, chip, 18);
-                Draw.Box(g, box, 4, color, Color.Empty);
-                Draw.Text(g, tag.Text, Theme.CardStrongFont, new Rectangle(x + 4, y, chip - 8, 18), Theme.Sidebar, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                RenderTag(g, tag, x, y, chip);
                 x += chip + 4;
             }
+        }
+
+        private static void RenderTag(Graphics g, LiveTags.Tag tag, int x, int y, int room)
+        {
+            int chip = Math.Min(room, Draw.TextWidth(tag.Text, Theme.CardStrongFont) + 13);
+            var color = tag.Kind > 0 ? Theme.Success : tag.Kind < 0 ? Theme.Error : Theme.Warning;
+            Draw.Box(g, new Rectangle(x, y, chip, 18), 4, color, Color.Empty);
+            Draw.Text(g, tag.Text, Theme.CardStrongFont, new Rectangle(x + 4, y, chip - 8, 18), Theme.Sidebar, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 
         /// <summary>An opponent the client gives no name for: the champion instead of the player.</summary>
