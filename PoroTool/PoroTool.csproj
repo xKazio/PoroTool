@@ -10,11 +10,12 @@
     <ApplicationIcon>logo.ico</ApplicationIcon>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Product>Poro Tool</Product>
+    <Copyright>Copyright © 2026 xKazio</Copyright>
     <!-- Releases are tagged major.minor with an optional hotfix letter (1.10a).
          Version must be numeric, so it carries the letter as a fourth part;
          InformationalVersion is the name shown in the app and compared to the release tag. -->
-    <Version>3.0.0.0</Version>
-    <InformationalVersion>3.0</InformationalVersion>
+    <Version>3.1.0.0</Version>
+    <InformationalVersion>3.1</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
