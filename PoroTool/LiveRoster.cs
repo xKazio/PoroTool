@@ -390,7 +390,7 @@ namespace PoroTool
                 await Ask(url => league.Get(url)).ConfigureAwait(false);
                 if (found.Length == 0) await Task.Delay(1000).ConfigureAwait(false);
             }
-            if (found == "SG2") found = "SG";   // op.gg/etc. use SG
+            if (found.Equals("SG2", StringComparison.OrdinalIgnoreCase)) found = "SG";   // op.gg/etc. use SG
             lock (sync) if (!token.IsCancellationRequested) region = found;
             return found;
         }

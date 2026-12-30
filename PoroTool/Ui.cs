@@ -790,6 +790,8 @@ namespace PoroTool
     {
         private const int Rise = 8;
         private const double Veil = 0.55;   // it never starts from an empty window, that would blink
+        private const double Duration = 140;
+        private static int playing;
         private readonly Bitmap picture;
         private double progress;
 
@@ -798,6 +800,9 @@ namespace PoroTool
             this.picture = picture;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Opaque, true);
         }
+
+        /// <summary>How long something that is to be seen moving should wait: nothing under the cover is visible.</summary>
+        public static double Wait => playing > 0 ? Duration : 0;
 
         public static void Play(Panel view)
         {
@@ -809,7 +814,8 @@ namespace PoroTool
             var cover = new ViewReveal(picture) { Bounds = view.Bounds };
             view.Parent.Controls.Add(cover);
             cover.BringToFront();
-            Anim.Run(cover, 140, t => { cover.progress = t; cover.Invalidate(); }, Anim.EaseOut, done: cover.Dispose);
+            playing++;
+            Anim.Run(cover, Duration, t => { cover.progress = t; cover.Invalidate(); }, Anim.EaseOut, done: cover.Dispose);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -827,7 +833,7 @@ namespace PoroTool
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) picture.Dispose();
+            if (disposing && !IsDisposed) { picture.Dispose(); playing--; }
             base.Dispose(disposing);
         }
     }

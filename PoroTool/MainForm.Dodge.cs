@@ -359,6 +359,7 @@ namespace PoroTool
         private readonly object dodgeLock = new object();
         private volatile bool dodgeArmed;
         private bool dodgeSawChampSelect;
+        private volatile string dodgeNotice = "";       // the last status text that says it is armed
         private CancellationTokenSource lastSecondCts;
 
         /// <summary>
@@ -435,7 +436,7 @@ namespace PoroTool
                         if (!announced)
                         {
                             announced = true;
-                            SetStatusSafe("Last-second dodge armed: fires ~" + Math.Round(fireAt / 1000.0) + "s before the game starts" +
+                            SetStatusSafe(dodgeNotice = "Last-second dodge armed: fires ~" + Math.Round(fireAt / 1000.0) + "s before the game starts" +
                                           (timer.QuitAllowed ? "." : " (closes and restarts League)."), StatusKind.Info);
                         }
 
@@ -495,6 +496,9 @@ namespace PoroTool
                 try { BeginInvoke((Action)UpdateDodgeUi); } catch { }
                 return;
             }
+
+            // Someone else dodged: the switch is gone, so the text has to say it.
+            if (!dodgeArmed && dodgeNotice.Length > 0 && messageLabel.Text == dodgeNotice) SetStatusSafe("Last-second dodge off: that champ select is over.");
 
             var cb = dodgeArmCheckBox;
             if (cb == null || cb.IsDisposed) return;

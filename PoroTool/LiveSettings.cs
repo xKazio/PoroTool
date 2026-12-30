@@ -42,6 +42,8 @@ namespace PoroTool
         public string DiscordRankQueue { get; set; } = "RANKED_SOLO_5x5";
         /// <summary>Big Discord image: "summoner" (profile icon), "champion" (champion icon) or "skin" (skin art).</summary>
         public string DiscordImage { get; set; } = "summoner";
+        /// <summary>The champion you're playing instead of your Riot ID.</summary>
+        public bool DiscordHideName { get; set; }
 
         /// <summary>Closing the window hides Poro Tool in the tray instead of quitting.</summary>
         public bool CloseToTray { get; set; } = true;
@@ -80,6 +82,7 @@ namespace PoroTool
                 if (json.TryGetValue("discordShowRank", out var dr)) settings.DiscordShowRank = Convert.ToBoolean(dr);
                 if (json.TryGetValue("discordRankQueue", out var dq) && dq is string dqs && dqs.Length > 0) settings.DiscordRankQueue = dqs;
                 if (json.TryGetValue("discordImage", out var di) && di is string dis && dis.Length > 0) settings.DiscordImage = dis;
+                if (json.TryGetValue("discordHideName", out var dh)) settings.DiscordHideName = Convert.ToBoolean(dh);
                 if (json.TryGetValue("closeToTray", out var ct)) settings.CloseToTray = Convert.ToBoolean(ct);
                 return settings;
             }
@@ -121,6 +124,7 @@ namespace PoroTool
                     ["discordShowRank"] = DiscordShowRank,
                     ["discordRankQueue"] = DiscordRankQueue,
                     ["discordImage"] = DiscordImage,
+                    ["discordHideName"] = DiscordHideName,
                     ["closeToTray"] = CloseToTray,
                 };
                 var path = FilePath;

@@ -127,17 +127,23 @@ namespace PoroTool
 
                     var me = await league.Get("/lol-summoner/v1/current-summoner") as JsonObject;
 
+                    bool hideName = liveSettings.DiscordHideName, skin = liveSettings.DiscordImage == "skin",
+                         championArt = skin || liveSettings.DiscordImage == "champion";
+                    long championId = 0, skinId = 0;
+                    if (championArt || hideName) (championId, skinId) = await DiscordChampionAsync(phase, StringOf(me, "puuid"));
+
                     // Champion or skin art while a champion is known (champ
                     // select and in game); the summoner icon otherwise.
-                    if (liveSettings.DiscordImage == "champion" || liveSettings.DiscordImage == "skin")
-                        largeImage = await DiscordChampionImageAsync(phase, StringOf(me, "puuid"), liveSettings.DiscordImage == "skin");
+                    if (championArt) largeImage = await DiscordChampionImageAsync(championId, skinId, skin);
 
                     long iconId = LongOf(me, "profileIconId");
                     if (string.IsNullOrEmpty(largeImage) && iconId > 0) largeImage = ProfileIconUrl + iconId + ".jpg";
-                    // Hovering the big image shows the Riot ID (Name#TAG).
+                    // Hovering the big image shows the Riot ID (Name#TAG), or
+                    // the champion when the name is to stay hidden.
                     string gameName = StringOf(me, "gameName");
                     string tagLine = StringOf(me, "tagLine");
-                    largeText = string.IsNullOrEmpty(gameName) ? StringOf(me, "displayName")
+                    largeText = hideName ? championId > 0 ? GameAssets.ChampionName(championId) : ""
+                              : string.IsNullOrEmpty(gameName) ? StringOf(me, "displayName")
                               : string.IsNullOrEmpty(tagLine) ? gameName : gameName + "#" + tagLine;
 
                     if (liveSettings.DiscordShowRank)
@@ -180,11 +186,8 @@ namespace PoroTool
             }
         }
 
-        /// <summary>
-        /// Image url of the champion (or its skin) the player has in champ
-        /// select or in game, or null when there is none yet.
-        /// </summary>
-        private async Task<string> DiscordChampionImageAsync(string phase, string puuid, bool skin)
+        /// <summary>The champion and skin the player has in champ select or in game; 0 when there is none (yet).</summary>
+        private async Task<(long ChampionId, long SkinId)> DiscordChampionAsync(string phase, string puuid)
         {
             long championId = 0, skinId = 0;
             try
@@ -234,14 +237,19 @@ namespace PoroTool
 
                     default:
                         discordChampionId = discordSkinId = 0;
-                        return null;
+                        break;
                 }
+                return (championId, skinId);
             }
             catch
             {
-                return null;
+                return (0, 0);
             }
+        }
 
+        /// <summary>Image url of a champion or its skin, or null without a champion.</summary>
+        private static async Task<string> DiscordChampionImageAsync(long championId, long skinId, bool skin)
+        {
             if (championId <= 0) return null;
             if (skin)
             {
@@ -423,7 +431,7 @@ namespace PoroTool
                 if (rankQueueBox.SelectedItem is Choice c) { liveSettings.DiscordRankQueue = c.Value; liveSettings.Save(); discordLastKey = ""; }
             };
 
-            rankCardBody.Controls.Add(MakeCardText("The crest sits in the corner of the picture. Hovering the picture shows your Riot ID and rank."));
+            rankCardBody.Controls.Add(MakeCardText("The crest sits in the corner of the picture. Hovering the picture shows the rank, too."));
             rankCardBody.Controls.Add(MakeSwitchRow(showRank, "Show my rank on the small icon"));
             rankCardBody.Controls.Add(MakeLabeled("Rank to show", rankQueueBox));
 
@@ -450,10 +458,22 @@ namespace PoroTool
                 }
             };
 
+            var hideNameSwitch = new RowSwitch { Checked = liveSettings.DiscordHideName };
+            hideNameSwitch.CheckedChanged += (s, e) =>
+            {
+                liveSettings.DiscordHideName = hideNameSwitch.Checked;
+                liveSettings.Save();
+                _ = UpdateDiscordPresence();
+            };
+
             pictureCard.Body.Controls.Add(MakeCardText(
                 "Champion and skin show up from champ select through the end of the game; " +
                 "the rest of the time it's your summoner icon."));
             pictureCard.Body.Controls.Add(MakeLabeled("Big image", imageBox));
+            var hoverText = MakeCardText("Hovering the picture shows your Riot ID. Hide it, and the champion you're playing shows up there instead.");
+            hoverText.Margin = new Padding(0, 6, 0, hoverText.Margin.Bottom);
+            pictureCard.Body.Controls.Add(hoverText);
+            pictureCard.Body.Controls.Add(MakeSwitchRow(hideNameSwitch, "Hide my name"));
 
             ShowCards(panel, statusCard, rankCard, pictureCard);
         }

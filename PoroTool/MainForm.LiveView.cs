@@ -265,10 +265,12 @@ namespace PoroTool
                 return;
             }
 
-            _ = OpenLookupAsync(names, "Opened multi-search for " + names.Count + (names.Count == 1 ? " player." : " players."));
+            _ = OpenLookupAsync(region => MultiSearch.Build(liveSettings.Provider, region, names),
+                                "Opened multi-search for " + names.Count + (names.Count == 1 ? " player." : " players."));
         }
 
-        private async Task OpenLookupAsync(List<string> names, string done)
+        /// <summary>Opens a page of the lookup site; its address depends on the server you play on.</summary>
+        private async Task OpenLookupAsync(Func<string, string> urlFor, string done)
         {
             try
             {
@@ -279,7 +281,9 @@ namespace PoroTool
                     SetStatusSafe("League didn't say which server you play on, so the lookup page can't be opened. Try again in a moment.", StatusKind.Error);
                     return;
                 }
-                if (!DevMode.Active) Process.Start(MultiSearch.Build(liveSettings.Provider, region, names));
+                string url = urlFor(region);
+                if (DevMode.Active) Log.Write("live: would open " + url);
+                else Process.Start(url);
                 SetStatusSafe(done, StatusKind.Success);
             }
             catch (Exception ex)
@@ -330,10 +334,41 @@ namespace PoroTool
             public Control Shortened;
             public string LongText, ShortText;
 
+            private bool endShown = true;
+            private double endAway;                 // 0: in place, 1: all the way past the edge
+            private Anim.Handle sliding;
+
             public LiveToolbar()
             {
                 BackColor = Theme.Canvas;
                 Theme.SetDoubleBuffered(this);
+            }
+
+            /// <summary>The controls at the end come in from the edge and leave past it; the others stay where they are.</summary>
+            public void ShowEnd(bool show, bool animate)
+            {
+                if (show == endShown) return;
+                endShown = show;
+                sliding?.Cancel();
+                if (show) foreach (var control in AtEnd) control.Visible = true;
+
+                double from = endAway, to = show ? 0 : 1;
+                void Step(double t)
+                {
+                    endAway = from + (to - from) * t;
+                    PerformLayout();
+                    // At once, or the place they have just left shows a trail of them.
+                    Update();
+                    foreach (var control in AtEnd) control.Update();
+                }
+                void Done()
+                {
+                    // Out of sight is not enough: the Tab key would still get there.
+                    if (!show) foreach (var control in AtEnd) control.Visible = false;
+                }
+                if (animate) { sliding = Anim.Run(this, Theme.MotionEnter, Step, show ? Anim.EaseOut : Anim.EaseIn, ViewReveal.Wait, Done); return; }
+                Step(1);
+                Done();
             }
 
             private int WidthOf(Control control) => control == Optional ? Math.Max(OptionalWidth, control.PreferredSize.Width) : control is CheckBox || control is Label ? control.PreferredSize.Width : control.Width;
@@ -360,7 +395,7 @@ namespace PoroTool
                     Place(control, x);
                     x += WidthOf(control) + gap;
                 }
-                x = Width;
+                x = Width + (int)Math.Round(endAway * (AtEnd.Sum(WidthOf) + gap * AtEnd.Count));
                 foreach (var control in Enumerable.Reverse(AtEnd))
                 {
                     x -= WidthOf(control);
@@ -440,11 +475,11 @@ namespace PoroTool
             {
                 if (suppressDodgeEvent) return;
                 bool armed = dodgeArmCheckBox.Checked;
+                // Clicked while it slides away: it would wait, out of sight, for the next champ select.
+                if (armed && currentPhase != "ChampSelect") { UpdateDodgeUi(); return; }
                 SetLastSecondDodge(armed);
-                SetStatusSafe(!armed ? "Last-second dodge cancelled."
-                          : currentPhase == "ChampSelect" ? "Armed: Poro Tool will dodge just before the game starts. Turn it off to cancel."
-                          : "Armed for your next champ select: Poro Tool will dodge just before that game starts. Turn it off to cancel.",
-                          armed ? StatusKind.Success : StatusKind.Info);
+                if (armed) SetStatusSafe(dodgeNotice = "Armed: Poro Tool will dodge just before the game starts. Turn it off to cancel.", StatusKind.Success);
+                else SetStatusSafe("Last-second dodge cancelled.");
             };
             tips.SetToolTip(dodgeArmCheckBox, dodgeHelp + "\n\nLast second fires right before the game starts and covers one champ select - turn it off any time to cancel.");
 
@@ -454,13 +489,15 @@ namespace PoroTool
             toolbar.AtStart.AddRange(new Control[] { revealPhaseLabel, autoAccept, autoOpen, providerBox, openButton });
             toolbar.AtEnd.AddRange(new Control[] { dodgeArmCheckBox, dodgeNowButton });
             toolbar.Controls.AddRange(toolbar.AtStart.Concat(toolbar.AtEnd).ToArray());
+            toolbar.ShowEnd(currentPhase == "ChampSelect", animate: false);
 
             liveBoard = new LiveBoard
             {
                 SiteName = () => MultiSearch.Providers.FirstOrDefault(p => p.Value == liveSettings.Provider).Label ?? "OP.GG"
             };
             liveBoard.PlayerClicked += slot =>
-                _ = OpenLookupAsync(new List<string> { slot.GameName + "#" + slot.TagLine }, "Opened " + slot.GameName + ".");
+                _ = OpenLookupAsync(region => MultiSearch.Profile(liveSettings.Provider, region, slot.GameName, slot.TagLine),
+                                    "Opened " + slot.GameName + " on " + liveBoard.SiteName() + ".");
             liveBuildPanel = new BuildPanel(ExportBuildAsync);
             liveLayout = layout;
 
@@ -541,6 +578,9 @@ namespace PoroTool
                 try { BeginInvoke((Action)UpdateLiveUi); } catch { }
                 return;
             }
+
+            // There is something to dodge only in champ select.
+            (dodgeArmCheckBox?.Parent as LiveToolbar)?.ShowEnd(currentPhase == "ChampSelect", animate: liveShown);
 
             var label = revealPhaseLabel;
             string text = PhaseText;

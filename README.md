@@ -10,11 +10,11 @@
 - **Live board** — your champ-select teammates' Riot IDs (even while names are hidden), with rank, LP, win rate, champion record and last games on a card each; in game the enemy team too. Ranks and games come from your local client, win rates and champion records from u.gg, which gets the players' Riot IDs for that (Settings > Player data turns it off).
 - **Build for your pick** — once you lock in: u.gg's most played runes, spells, items and skill order for your champion and role, and one click to export them into League.
 - **Auto-accept** the ready check.
-- **Multi-search** — open an OP.GG / DeepLoL / U.GG / Tracker.gg lookup for the revealed players.
-- **Dodge** — leave champ select now, or arm a last-second dodge that fires just before the game starts. Riot no longer lets apps leave ranked/normal champ select, so there Poro Tool closes League and starts it again (a normal dodge, ~15–30 s); where the client still allows quitting it just leaves.
+- **Multi-search** — open an OP.GG / DeepLoL / U.GG / Tracker.gg lookup for the revealed players, or click a card for just that player's profile.
+- **Dodge** — leave champ select now, or arm a last-second dodge that fires just before the game starts. Riot no longer lets apps leave ranked/normal champ select, so there Poro Tool closes League and starts it again (a normal dodge, ~15–30 s); where the client still allows quitting it just leaves. Both buttons slide in when champ select starts and leave with it.
 - **Ragequeue** — one click to start your usual queue, with optional auto pick & lock (a pick order: if your champion is banned or taken, the next one is picked), auto ban, auto dodge (re-queues after the dodge timer) and auto runes (u.gg's most played page for your champion and assigned role).
 - **MENTAL** — for your own good: blocks Ranked Solo/Duo. Start that queue and you're right back in the lobby; every other queue works.
-- **Discord status** — shows League on your Discord profile with your rank and, as the big image, your summoner icon or the champion / skin you're playing. No setup: it connects on its own.
+- **Discord status** — shows League on your Discord profile with your rank and, as the big image, your summoner icon or the champion / skin you're playing. Your name can be hidden; then it shows the champion you're playing instead. No setup: it connects on its own.
 - **Update notifications** — tells you when a new version is on GitHub and opens the release page.
 - **Runs in the background** — closing the window keeps Poro Tool in the tray next to the clock, and *Settings* can start it with Windows, so auto-accept, Ragequeue and the Discord status are ready whenever you open League.
 
@@ -22,7 +22,7 @@
 
 <details><summary>In game</summary>
 
-![Both teams in game](docs/in-game.png)
+![Both teams in game](docs/in-game-view.png)
 
 </details>
 

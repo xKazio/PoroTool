@@ -5,9 +5,10 @@ using System.Linq;
 namespace PoroTool
 {
     /// <summary>
-    /// Builds multi-search URLs for the supported lookup sites from a list of
-    /// "Name#Tag" Riot IDs and the client's web region. URL shapes mirror the
-    /// original reveal tool so they resolve exactly the same way.
+    /// Builds the URLs of the supported lookup sites: a multi-search from a
+    /// list of "Name#Tag" Riot IDs, or the profile of one player. Region is the
+    /// client's web region. The multi-search shapes mirror the original reveal
+    /// tool so they resolve exactly the same way.
     /// </summary>
     static class MultiSearch
     {
@@ -35,6 +36,24 @@ namespace PoroTool
                     return "https://tracker.gg/lol/multisearch/" + region + "/" + joinedHash;
                 default: // opgg
                     return "https://www.op.gg/multisearch/" + region + "?summoners=" + joinedHash;
+            }
+        }
+
+        /// <summary>The page of a single player.</summary>
+        public static string Profile(string provider, string region, string gameName, string tagLine)
+        {
+            string id = Encode(gameName + "-" + tagLine), place = region.ToLowerInvariant();
+
+            switch (provider)
+            {
+                case "deeplol":
+                    return "https://www.deeplol.gg/summoner/" + (place == "eune" ? "eun" : place) + "/" + id;
+                case "ugg":
+                    return "https://u.gg/lol/profile/" + (UggRegion(region) ?? "na1") + "/" + Encode((gameName + "-" + tagLine).ToLowerInvariant()) + "/overview";
+                case "tracker":
+                    return "https://tracker.gg/lol/profile/riot/" + region.ToUpperInvariant() + "/" + Encode(gameName + "#" + tagLine) + "/overview";
+                default: // opgg
+                    return "https://op.gg/lol/summoners/" + place + "/" + id;
             }
         }
 
